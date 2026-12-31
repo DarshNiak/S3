@@ -70,7 +70,7 @@ The game runs on phones and laptops from the same link, and friends on either ca
 | --- | --- | --- |
 | Move and steer | Thumb joystick, bottom left | WASD or arrow keys |
 | Act | One large button, bottom right, that changes with what is nearby | E or left click |
-| Look around | Drag the upper part of the screen | Move the mouse |
+| Look around | Drag the upper part of the screen | Drag with the mouse |
 | Zoom | Pinch | Mouse wheel |
 | Job card | Slim strip at the top, tap to open | Panel at the side |
 | Menus | Sheets that slide up from the bottom | Centred windows |

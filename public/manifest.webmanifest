@@ -1,0 +1,12 @@
+{
+  "name": "Harbour Lights",
+  "short_name": "Harbour Lights",
+  "description": "Sail a small salvage boat with friends and bring the lights back.",
+  "id": "./", "start_url": "./", "scope": "./",
+  "display": "standalone", "orientation": "any",
+  "background_color": "#17344a", "theme_color": "#17344a",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

@@ -1,0 +1,79 @@
+// Plays the built game in Chromium: phone upright, phone on its side, laptop. Run `npm run build` first.
+// SHOTS=folder saves pictures.
+const { chromium, devices } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
+const dist = path.resolve(__dirname, '../../dist'), shots = process.env.SHOTS;
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+// served under /S3/, as on GitHub Pages
+const server = http.createServer((q, r) => {
+  const p = decodeURIComponent(new URL(q.url, 'http://x').pathname);
+  const f = path.join(dist, p.replace(/^\/S3\//, '/').replace(/\/$/, '/index.html'));
+  if (!p.startsWith('/S3/') || !f.startsWith(dist) || !fs.existsSync(f)) { r.writeHead(404).end(); return; }
+  r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'text/plain' }).end(fs.readFileSync(f));
+});
+const state = p => p.evaluate(() => { const b = window.harbour.boat; return { x: b.x, z: b.z, u: b.u, heading: b.heading, power: b.power, input: window.harbour.input }; });
+const until = (p, f) => p.waitForFunction(f, null, { timeout: 45000 });
+
+async function open(browser, url, name, opts) {
+  const ctx = await browser.newContext(opts), page = await ctx.newPage(), errors = [];
+  page.on('console', m => { if (m.type() === 'error' || /THREE\..*(rror|arn)/.test(m.text())) errors.push(m.text()); });
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(url); await until(page, () => window.harbour?.view.renderer.info.render.frame > 2);
+  return { ctx, page, errors, shot: async s => { if (shots) await page.screenshot({ path: path.join(shots, `${name}-${s}.png`) }); } };
+}
+const touch = (cdp, type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+
+async function phone(browser, url, name, device) {
+  const { page, ctx, errors, shot } = await open(browser, url, name, { ...device, deviceScaleFactor: 1 });
+  const { width: W, height: H } = page.viewportSize();
+  await shot('start');
+  if (H > W) for (const s of ['.base', '.act']) { const b = await page.locator(s).boundingBox(); assert(b.y >= H * 0.6 && b.y + b.height <= H && b.x >= 0 && b.x + b.width <= W, `${s} is within thumb reach`); }
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), W, 'no sideways scroll');
+  const cdp = await ctx.newCDPSession(page), b = await page.locator('.base').boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+  await touch(cdp, 'touchStart', [[x, y]]); await touch(cdp, 'touchMove', [[x + 30, y - 60]]);
+  await until(page, () => window.harbour.boat.u > 4 && window.harbour.boat.heading < -0.15);
+  // the other thumb sounds the horn while the first keeps steering
+  const a = await page.locator('.act').boundingBox();
+  await touch(cdp, 'touchStart', [[x + 30, y - 60], [a.x + 40, a.y + 40]]);
+  assert((await state(page)).input.throttle > 0.5, 'still steering while the horn is pressed');
+  await shot('sailing');
+  await touch(cdp, 'touchEnd', []);
+  await until(page, () => window.harbour.input.throttle === 0);
+  if (H > W) { // turning the phone keeps the trip going
+    const was = await state(page);
+    await page.setViewportSize({ width: H, height: W });
+    await until(page, () => window.harbour.view.camera.aspect > 1);
+    const now = await state(page);
+    assert(Math.hypot(now.x - was.x, now.z - was.z) < 60, 'same trip after turning the phone');
+  }
+  assert.deepEqual(errors, []); await ctx.close();
+  return `${name}: ok`;
+}
+async function laptop(browser, url) {
+  const { page, ctx, errors, shot } = await open(browser, url, 'laptop', { viewport: { width: 1280, height: 760 } });
+  await shot('start');
+  assert(!(await page.locator('.zone').isVisible()), 'no thumb stick on a laptop');
+  await page.keyboard.down('KeyW'); await page.keyboard.down('KeyD');
+  await until(page, () => window.harbour.boat.u > 4 && window.harbour.boat.heading < -0.4);
+  await page.keyboard.up('KeyD'); await page.keyboard.press('KeyE'); await page.keyboard.press('Space');
+  await until(page, () => window.harbour.boat.u > 8); await shot('sailing');
+  await page.keyboard.up('KeyW');
+  await page.mouse.move(700, 300); await page.mouse.down(); await page.mouse.move(900, 340, { steps: 4 }); await page.mouse.up(); await page.mouse.wheel(0, 200);
+  await page.locator('.mute').click(); assert.equal(await page.locator('.mute').getAttribute('aria-pressed'), 'false');
+  await until(page, () => window.harbour.input.throttle === 0);
+  // opens again with no network
+  await page.evaluate(() => navigator.serviceWorker.ready); await ctx.setOffline(true); await page.reload();
+  await until(page, () => window.harbour?.view.renderer.info.render.frame > 2); await ctx.setOffline(false);
+  const info = await page.evaluate(() => ({ calls: window.harbour.view.renderer.info.render.calls, triangles: window.harbour.view.renderer.info.render.triangles }));
+  assert.deepEqual(errors.filter(e => !/ERR_INTERNET_DISCONNECTED/.test(e)), []); await ctx.close();
+  return `laptop: ok, works offline, ${JSON.stringify(info)}`;
+}
+(async () => {
+  let url = process.env.URL;
+  if (!url) { await new Promise(r => server.listen(0, r)); url = `http://localhost:${server.address().port}/S3/`; }
+  const browser = await chromium.launch();
+  const all = await Promise.allSettled([phone(browser, url, 'portrait', devices['iPhone 13']), phone(browser, url, 'landscape', devices['iPhone 13 landscape']), laptop(browser, url)]);
+  await browser.close(); server.close();
+  for (const r of all) console.log(r.status === 'fulfilled' ? r.value : `FAILED ${r.reason?.stack || r.reason}`);
+  process.exit(all.some(r => r.status === 'rejected') ? 1 : 0);
+})();

@@ -1,0 +1,77 @@
+// All sound is made in the browser: the sea, the engine and the horn.
+import { STORE } from './config';
+import type { Boat } from './sim/boat';
+
+export class Sound {
+  private ctx: AudioContext | null = null;
+  private out!: GainNode; private engine!: OscillatorNode; private engine2!: OscillatorNode; private engineGain!: GainNode; private tone!: BiquadFilterNode; private rush!: GainNode;
+  muted = false;
+  constructor() { try { this.muted = localStorage.getItem(`${STORE}.muted`) === '1'; } catch { /* private mode */ } }
+
+  /** Browsers allow sound only after a touch, click or key. */
+  start() {
+    if (this.ctx) { if (this.ctx.state !== 'running' && !document.hidden) void this.ctx.resume().catch(() => {}); return; }
+    try { this.ctx = new AudioContext(); } catch { return; }
+    const c = this.ctx;
+    this.out = c.createGain(); this.out.gain.value = this.muted ? 0 : 0.8;
+    this.out.connect(c.destination);
+    const buf = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < d.length; i++) { last = last * 0.97 + (Math.random() * 2 - 1) * 0.03; d[i] = last * 6; }
+    for (let i = 0; i < 4000; i++) d[i] = d[i] * (i / 4000) + d[d.length - 4000 + i] * (1 - i / 4000); // hide the loop
+    const noise = (freq: number, gain: number) => {
+      const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      s.buffer = buf; s.loop = true; s.loopEnd = 4 - 4000 / c.sampleRate; f.type = 'lowpass'; f.frequency.value = freq; g.gain.value = gain;
+      s.connect(f).connect(g).connect(this.out); s.start(0, Math.random() * 3);
+      return g;
+    };
+    const swell = noise(520, 0.16), lfo = c.createOscillator(), depth = c.createGain();
+    lfo.frequency.value = 0.13; depth.gain.value = 0.08; lfo.connect(depth).connect(swell.gain); lfo.start();
+    this.rush = noise(1900, 0);
+    this.tone = c.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.frequency.value = 200;
+    this.engineGain = c.createGain(); this.engineGain.gain.value = 0;
+    this.engine = c.createOscillator(); this.engine.type = 'sawtooth'; this.engine2 = c.createOscillator(); this.engine2.type = 'square';
+    const half = c.createGain(); half.gain.value = 0.45;
+    this.engine.connect(this.tone); this.engine2.connect(half).connect(this.tone);
+    this.tone.connect(this.engineGain).connect(this.out);
+    this.engine.start(); this.engine2.start();
+    if (c.state !== 'running') void c.resume().catch(() => {});
+  }
+
+  update(b: Boat) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, p = Math.abs(b.power), s = Math.min(1, Math.abs(b.u) / 11), hz = 21 + p * 17 + s * 9;
+    this.engine.frequency.setTargetAtTime(hz, t, 0.12); this.engine2.frequency.setTargetAtTime(hz * 1.507, t, 0.12);
+    this.tone.frequency.setTargetAtTime(150 + p * 260, t, 0.12);
+    this.engineGain.gain.setTargetAtTime(0.10 + p * 0.13, t, 0.12);
+    this.rush.gain.setTargetAtTime(s * s * 0.2, t, 0.25);
+  }
+
+  private hornUntil = 0;
+  horn() {
+    this.start();
+    const c = this.ctx; if (!c || c.currentTime < this.hornUntil) return;
+    const t = c.currentTime + 0.01, g = c.createGain(), f = c.createBiquadFilter();
+    this.hornUntil = t + 0.5;
+    f.type = 'lowpass'; f.frequency.setValueAtTime(300, t); f.frequency.linearRampToValueAtTime(950, t + 0.12);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.3, t + 0.07); g.gain.setValueAtTime(0.3, t + 0.85); g.gain.exponentialRampToValueAtTime(0.001, t + 1.5);
+    f.connect(g).connect(this.out);
+    for (const hz of [116.5, 146.8, 175]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(hz * 0.97, t); o.frequency.linearRampToValueAtTime(hz, t + 0.1); o.connect(f); o.start(t); o.stop(t + 1.55); }
+  }
+
+  bump(speed: number) {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+    o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.25);
+    g.gain.setValueAtTime(Math.min(0.7, 0.15 + speed * 0.07), t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.4);
+  }
+
+  toggle(): boolean {
+    this.muted = !this.muted; this.start();
+    if (this.ctx) this.out.gain.setTargetAtTime(this.muted ? 0 : 0.8, this.ctx.currentTime, 0.03);
+    try { localStorage.setItem(`${STORE}.muted`, this.muted ? '1' : '0'); } catch { /* private mode */ }
+    return this.muted;
+  }
+  pause() { if (this.ctx?.state === 'running') void this.ctx.suspend().catch(() => {}); }
+}

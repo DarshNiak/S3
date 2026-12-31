@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { compass, newBoat, stepBoat, STEP, TOP_SPEED, type Boat, type Input } from '../src/sim/boat';
+import { heightAt, MAX_HEIGHT, WAVES_GLSL } from '../src/sim/waves';
+import { EDGE, LIGHTHOUSE } from '../src/sim/world';
+import { keysToInput, stickToInput } from '../src/input';
+
+function sail(b: Boat, input: Input, seconds: number, each?: (hit: number, t: number) => void) {
+  for (let i = 0; i < seconds / STEP; i++) { const h = stepBoat(b, input, i * STEP); each?.(h, i * STEP); }
+  return b;
+}
+
+describe('sea', () => {
+  it('stays within its highest wave and moves with time', () => {
+    for (let i = 0; i < 2000; i++) expect(Math.abs(heightAt(i * 3.1, i * -1.7, i * 0.3))).toBeLessThanOrEqual(MAX_HEIGHT);
+    expect(heightAt(5, 5, 0)).not.toBeCloseTo(heightAt(5, 5, 2), 3);
+  });
+  it('writes valid GLSL numbers', () => expect(WAVES_GLSL).not.toMatch(/NaN|Infinity|undefined/));
+});
+
+describe('boat', () => {
+  it('reaches its top speed and no more', () => {
+    const b = sail(newBoat(0, 400), { throttle: 1, steer: 0 }, 25);
+    expect(b.u).toBeGreaterThan(TOP_SPEED * 0.93);
+    expect(b.u).toBeLessThanOrEqual(TOP_SPEED + 0.01);
+  });
+  it('is under way within three seconds', () => expect(sail(newBoat(), { throttle: 1, steer: 0 }, 3).u).toBeGreaterThan(5));
+  it('coasts to a near stop when the stick is let go', () => {
+    const b = sail(newBoat(0, 400), { throttle: 1, steer: 0 }, 15);
+    expect(sail(b, { throttle: 0, steer: 0 }, 20).u).toBeLessThan(1);
+  });
+  it('turns to its own right when steered right', () => {
+    const b = sail(newBoat(), { throttle: 1, steer: 1 }, 4);
+    expect(b.heading).toBeLessThan(-0.5);
+    expect(b.x).toBeLessThan(-1); // facing +z, right is -x
+    expect(compass(b.heading)).toMatch(/E/);
+  });
+  it('can turn round in a tight circle', () => {
+    const b = newBoat(0, 700); let minX = 0, maxX = 0;
+    sail(b, { throttle: 1, steer: 1 }, 25, () => { minX = Math.min(minX, b.x); maxX = Math.max(maxX, b.x); });
+    expect(maxX - minX).toBeLessThan(60);
+  });
+  it('goes astern, slower', () => {
+    const b = sail(newBoat(), { throttle: -1, steer: 0 }, 12);
+    expect(b.u).toBeLessThan(-2); expect(b.u).toBeGreaterThan(-TOP_SPEED * 0.8);
+  });
+  it('bumps off the lighthouse rock and never enters it', () => {
+    const b = newBoat(LIGHTHOUSE.x, LIGHTHOUSE.z - 80); let hits = 0, nearest = 1e9;
+    sail(b, { throttle: 1, steer: 0 }, 20, h => { if (h > 1) hits++; nearest = Math.min(nearest, Math.hypot(b.x - LIGHTHOUSE.x, b.z - LIGHTHOUSE.z)); });
+    expect(hits).toBeGreaterThan(0);
+    expect(nearest).toBeGreaterThan(LIGHTHOUSE.r + 2);
+  });
+  it('is carried back at the edge of the sea', () => {
+    const b = sail(newBoat(0, EDGE - 20), { throttle: 1, steer: 0 }, 60);
+    expect(Math.hypot(b.x, b.z)).toBeLessThan(EDGE + 80);
+  });
+  it('rides the waves upright for ten minutes of wild steering', () => {
+    const b = newBoat(0, 600); let i = 0;
+    for (let t = 0; t < 600; t += STEP) {
+      i++; stepBoat(b, { throttle: Math.sin(i / 400), steer: Math.sin(i / 173) * 1.5 }, t);
+      expect(Math.abs(b.roll) < 0.6 && Math.abs(b.pitch) < 0.5 && Math.abs(b.y - heightAt(b.x, b.z, t)) < 0.8).toBe(true);
+    }
+  });
+});
+
+describe('controls', () => {
+  it('stick: up is ahead, right is right, the middle is still', () => {
+    expect(stickToInput(0, -50, 50)).toEqual({ throttle: 1, steer: 0 });
+    expect(stickToInput(50, 0, 50).steer).toBeCloseTo(1);
+    expect(stickToInput(3, 3, 50)).toEqual({ throttle: 0, steer: 0 });
+    expect(Math.abs(stickToInput(500, 500, 50).steer)).toBeLessThanOrEqual(1);
+  });
+  it('keys: WASD and arrows', () => {
+    expect(keysToInput(new Set(['KeyW', 'KeyD']))).toEqual({ throttle: 1, steer: 1 });
+    expect(keysToInput(new Set(['ArrowDown', 'ArrowLeft']))).toEqual({ throttle: -1, steer: -1 });
+  });
+});
