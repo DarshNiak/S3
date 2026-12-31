@@ -80,6 +80,11 @@ describe('a crew on a poor link', () => {
     expect(all.map(s => s.role)).toEqual(['host', 'guest']); expect(all[1].g.crew.map(s => s.id)).toEqual(['x', 'y']);
     const one = new Session(new MemoryHub().join('z'), newGame('z'), 'z', false); for (let i = 0; i < 900; i++) one.step(order()); expect(one.role).toBe('finding'); one.takeLead(); expect(one.role).toBe('host');
   });
+  it('joins even when the first greetings are lost', () => {
+    const hub = new MemoryHub(poor), make = (id: string, start: boolean) => { const t = hub.join(id), send = t.send.bind(t); let lose = 2; t.send = (m, to) => { if ((m as { k: string }).k === 'hi' && lose-- > 0) return; send(m, to); }; return new Session(t, newGame(id), id, start); };
+    const all = [make('h', true), make('g', false)]; for (let i = 0; i < 400; i++) { for (const s of all) s.step(order()); hub.tick(); }
+    expect(all.map(s => s.role)).toEqual(['host', 'guest']);
+  });
   it('a player alone after everyone left keeps the boat', () => { const c = crew(2, poor), [a, b] = c.all; c.run(150); c.asleep.add(a); a.leave(); c.run(60); expect(b.role).toBe('host'); expect(b.g.crew.map(s => s.id)).toEqual(['b']); });
   it('stays in step through long rough play by four', () => {
     const c = crew(4, poor); c.run(200); const press = ['walk', 'steer', 'crane', 'lower', 'engine', 'stoke', 'lamp', 'leave'] as const;

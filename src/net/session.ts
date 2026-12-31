@@ -38,14 +38,14 @@ export class Session {
   onRefused: (why: 'full' | 'version') => void = () => {};
   private friends = new Map<string, Friend>();
   private n = 0; private past: { n: number; o: Order }[] = []; private unsent: [number, Press][] = [];
-  private clock = 0; private lastSnap = 0; private outbox: GameEvent[] = []; private lead = -1; private hostOrder = still(); private hostGone = false; private greeted = -9; private refused = false; private metHost = false;
+  private clock = 0; private lastSnap = 0; private outbox: GameEvent[] = []; private lead = -1; private hostOrder = still(); private hostGone = false; private greeted = -9; private refused = false; private metHost = false; private linked = new Set<string>();
 
   constructor(private net: Transport, readonly g: Game, private name: string, start: boolean, /** -1 after a reload: a crew that sailed on meanwhile wins */ private term = 0) {
     this.me = net.selfId; this.name = cleanName(name); this.role = start ? 'host' : 'finding';
     const mine = g.crew[0]; g.crew = [Object.assign(mine, { id: this.me, name: this.name })];
     if (start) this.host = this.me;
-    net.onJoin = id => this.hello(id);
-    net.onLeave = id => this.gone(id);
+    net.onJoin = id => { this.linked.add(id); this.hello(id); };
+    net.onLeave = id => { this.linked.delete(id); this.gone(id); };
     net.onMessage = (m, from) => { try { this.read(m, from); } catch (e) { console.warn('crew message ignored', e); } };
   }
   /** seconds spent looking for the crew */
@@ -77,6 +77,7 @@ export class Session {
       stepGame(g, orders);
       const ev = g.events.splice(0); this.events.push(...ev); this.outbox.push(...ev); this.unsent = [];
       if (this.n % SNAP_EVERY === 0 || ev.length) this.snapshot(order);
+      if (this.n % 60 === 0) for (const id of this.linked) if (!sailor(g, id)) this.hello(id);
       return;
     }
     stepGame(g, this.orders(order)); g.events = []; // the host tells what really happened
@@ -95,7 +96,7 @@ export class Session {
 
   /** Looking, and met only others who are looking too: after a while the first of them leads. */
   private seek() {
-    for (const id of this.friends.keys()) this.hello(id);
+    for (const id of this.linked) this.hello(id); // again and again: the first one can get lost
     if (this.clock > 5 && !this.metHost && this.friends.size && [...this.friends.keys()].every(id => this.me < id)) this.takeLead();
   }
   private board(from: string, name: string) {

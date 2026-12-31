@@ -10,7 +10,12 @@ export interface Transport {
   /** How the search goes: introduction servers reached, and whether a friend was found but no direct link was possible. */
   link?(): Link;
 }
-export interface Link { open: number; all: number; blocked: boolean }
+export interface Link {
+  open: number; all: number;
+  /** a friend's device has answered through a meeting point */ found: boolean;
+  /** found, but no direct link after a good while */ blocked: boolean;
+  /** short facts for a screenshot: kinds of address on both sides and the state of the link */ detail: string;
+}
 
 /** In memory, for tests: messages take `delay()` ticks and arrive in order. */
 export class MemoryHub {
@@ -39,7 +44,30 @@ export class MemoryTransport implements Transport {
 // ---------------------------------------------------------------- real devices
 const APP_ID = 'darshniak.github.io/HarbourLights';
 /** STUN only: there is no paid relay, so a very strict network may not connect. */
-const ICE: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }];
+const ICE: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+
+/** Watches the attempts at a direct link, to be able to say which step is stuck. */
+function watchLinks() {
+  const mine = new Set<string>(), theirs = new Set<string>(); let since = 0, state = '', linked = false;
+  // L: an address on the local network, hidden behind a name (l: a plain one) · P: the public address · R: a relay
+  const note = (to: Set<string>, text = '') => { for (const m of text.matchAll(/candidate:\S+ \d \w+ \d+ (\S+) \d+ typ (\w+)/g)) to.add(m[2] === 'host' ? (m[1].endsWith('.local') ? 'L' : 'l') : m[2] === 'relay' ? 'R' : 'P'); };
+  class Watched extends RTCPeerConnection {
+    constructor(c?: RTCConfiguration) {
+      super(c);
+      this.addEventListener('icecandidate', e => note(mine, e.candidate?.candidate));
+      this.addEventListener('signalingstatechange', () => { if (this.remoteDescription) { since ||= Date.now(); note(theirs, this.remoteDescription.sdp); } });
+      const say = () => { if (this.remoteDescription) state = `${this.iceConnectionState}/${this.connectionState}`; };
+      this.addEventListener('iceconnectionstatechange', say); this.addEventListener('connectionstatechange', say);
+    }
+    override addIceCandidate(c?: RTCIceCandidateInit | null) { note(theirs, c?.candidate); return super.addIceCandidate(c); }
+  }
+  const list = (s: Set<string>) => [...s].sort().join('') || '-';
+  return {
+    Watched, linked(on: boolean) { linked = on; since = on ? 0 : since; },
+    get found() { return linked || since > 0; }, get blocked() { return !linked && since > 0 && Date.now() - since > 14000; },
+    get detail() { return `${list(mine)}:${list(theirs)} ${state || 'waiting'}${linked ? ' linked' : ''}`; },
+  };
+}
 
 /** Public servers come and go, and the library's own choice is only five of them, picked by the game's name. One that works on
  *  both devices is enough, so ask many: first the five Rooftop Acres meets on, then ones that have been listed for a long time. */
@@ -51,19 +79,22 @@ export async function openRoom(code: string): Promise<Transport> {
   const { joinRoom, getRelaySockets } = await import('trystero');
   // for tests on one machine: a relay on this computer only
   const own = new URLSearchParams(location.search).get('relay'), urls = own && /^ws:\/\/localhost:\d+$/.test(own) ? [own, 'ws://localhost:1'] : undefined; // and one that is always down
-  const room = joinRoom({ appId: APP_ID, password: code, identity: 'none', rtcConfig: { iceServers: urls ? [] : ICE }, relayConfig: { urls: urls ?? RELAYS, warnOnRelayFailure: false } }, `hl-${code}`);
-  let blocked = false; room.onError(e => { console.warn('crew link:', e.code, e.message); if (e.code === 'peer-connect-failed') blocked = true; });
+  const watch = watchLinks(), here = new Set<string>();
+  const room = joinRoom({ appId: APP_ID, password: code, identity: 'none', rtcConfig: { iceServers: urls ? [] : ICE }, rtcPolyfill: watch.Watched, relayConfig: { urls: urls ?? RELAYS, warnOnRelayFailure: false } }, `hl-${code}`);
+  room.onError(e => console.warn('crew link:', e.code, e.message));
   const wire = room.makeAction<string>('m');
   // keep what arrives until the session has its handlers in place
   let early: (() => void)[] | null = [];
   const pass = (f: () => void) => { if (early) early.push(f); else f(); };
   wire.onMessage((d, c) => { let m: unknown; try { m = JSON.parse(d); } catch { return; } pass(() => t.onMessage(m, c.peerId)); });
-  room.onPeerJoin(c => pass(() => { blocked = false; t.onJoin(c.peerId); })); room.onPeerLeave(c => pass(() => t.onLeave(c.peerId)));
+  room.onPeerJoin(c => { here.add(c.peerId); watch.linked(true); pass(() => t.onJoin(c.peerId)); }); room.onPeerLeave(c => { here.delete(c.peerId); watch.linked(here.size > 0); pass(() => t.onLeave(c.peerId)); });
+  // a send can fail while a link is just opening or busy: try again a few times
+  const post = (d: string, to: string | undefined, n = 0) => { void wire.send(d, to ? { target: to } : undefined).catch(() => { if (n < 4 && (!to || here.has(to))) setTimeout(() => post(d, to, n + 1), 200 * (n + 1)); }); };
   const t: Transport = {
     selfId: (await room.getSelf()).peerId, onMessage: () => {}, onJoin: () => {}, onLeave: () => {},
-    send(msg, to) { void wire.send(JSON.stringify(msg), to ? { target: to } : undefined).catch(() => { /* that peer has just gone */ }); },
+    send(msg, to) { post(JSON.stringify(msg), to); },
     leave() { void room.leave(); },
-    link() { const all = Object.values(getRelaySockets()); return { open: all.filter(s => s?.readyState === 1).length, all: (urls ?? RELAYS).length, blocked }; },
+    link() { const all = Object.values(getRelaySockets()); return { open: all.filter(s => s?.readyState === 1).length, all: (urls ?? RELAYS).length, found: watch.found, blocked: watch.blocked, detail: watch.detail }; },
   };
   setTimeout(() => { const all = early!; early = null; for (const f of all) f(); }, 0);
   return t;

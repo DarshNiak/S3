@@ -100,7 +100,7 @@ body.portrait .sheet { margin: auto auto calc(var(--b) + 10px); }
 .crew.invited :is([data-start], .alone p) { display: none; } .crew.invited .join { margin-top: 12px; }
 body.touch:not([data-post=helm]) .hint.touch { display: none; }
 .crew .state { margin: 0; } .shown-code { font-size: 46px; font-weight: 800; letter-spacing: .16em; text-indent: .16em; text-align: center; color: var(--lamp); -webkit-user-select: text; user-select: text; }
-.servers { display: block; text-align: center; opacity: .7; font-weight: 500; min-height: 16px; }
+.servers { display: block; text-align: center; opacity: .7; font-weight: 500; min-height: 16px; white-space: pre-line; }
 .mates { list-style: none; margin: 12px 0 0; padding: 0; } .mates li { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid var(--line); } .mates i { width: 16px; height: 16px; border-radius: 50%; } .mates small { margin-left: auto; opacity: .75; font-weight: 500; }
 .labels div { position: absolute; top: 0; left: 0; display: grid; justify-items: center; } .labels span { padding: 1px 9px; border-radius: 10px; background: var(--glass); border-bottom: 3px solid; font-size: 12px; white-space: nowrap; }
 .labels b { font-size: 34px; line-height: 1.2; animation: pop .35s cubic-bezier(.3, 1.8, .5, 1); } @keyframes pop { from { scale: 0; } }
