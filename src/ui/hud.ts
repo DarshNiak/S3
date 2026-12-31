@@ -5,7 +5,7 @@ import { GOODS, worth } from '../sim/cargo';
 import { action, bonus, guide, pay, sailor, type Action, type Game } from '../sim/game';
 import type { HelmParts, SteerType } from '../input';
 import type { Helm } from '../helm';
-import { cleanCode } from '../net/transport';
+import { cleanCode, type Link } from '../net/transport';
 import './hud.css';
 
 const icon = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -21,7 +21,7 @@ const ACTS: Record<Exclude<Action, null>, [string, string]> = { walk: [WALK, 'Wa
 const CREW = icon('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-4 2.5-6.5 6-6.5s6 2.5 6 6.5M16 5.2a3 3 0 0 1 0 5.7M17.5 14c2.3.7 3.5 2.8 3.5 6"/>');
 export const EMOTES = ['👋', '👍', '😂', '❤️'];
 const POSTS = { helm: 'At the wheel', walk: 'On deck', winch: 'On the crane', engine: 'Stoking', lamp: 'On the light' };
-export interface CrewState { code: string; state: 'off' | 'finding' | 'on'; me: string; waited: number }
+export interface CrewState { code: string; state: 'off' | 'finding' | 'on'; me: string; waited: number; link: Link | null }
 export interface Label { id: string; name: string; coat: number; x: number; y: number }
 const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 19 20l-7-4-7 4z" fill="currentColor"/></svg>';
 const GEAR = icon('<path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/>');
@@ -43,7 +43,7 @@ export class Hud {
   private speed: HTMLElement; private dir: HTMLElement; private note: HTMLElement; private hint: HTMLElement;
   private noteT = 0; private last = ''; private lastAct = ''; private lastJob = '';
   onNextJob: () => void = () => {};
-  onStartCrew: (name: string) => void = () => {}; onJoinCrew: (name: string, code: string) => void = () => {}; onShare: () => void = () => {}; onAshore: () => void = () => {}; onEmote: (e: number) => void = () => {};
+  onStartCrew: (name: string) => void = () => {}; onJoinCrew: (name: string, code: string) => void = () => {}; onShare: () => void = () => {}; onAshore: () => void = () => {}; onLead: () => void = () => {}; onEmote: (e: number) => void = () => {};
   private lastCrew = ''; private tags = new Map<string, { el: HTMLElement; mood: HTMLElement; until: number }>();
 
   constructor(root: HTMLElement, muted: boolean) {
@@ -77,7 +77,7 @@ export class Hud {
         <div class="alone"><label>Your name<input class="name" maxlength="12" autocomplete="nickname" placeholder="Sailor"></label>
           <button class="big" data-start>Start a crew</button><p>or join a friend’s crew</p>
           <div class="join"><input class="code" aria-label="Crew code" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code"><button class="big" data-join>Join</button></div></div>
-        <div class="together" hidden><p class="state" role="status"></p><div class="shown-code"></div><button class="big" data-share>Share the link</button><ul class="mates"></ul><button class="plain" data-ashore>Leave the crew</button></div>
+        <div class="together" hidden><p class="state" role="status"></p><div class="shown-code"></div><small class="servers"></small><button class="big" data-lead hidden>Lead the crew from here</button><button class="big" data-share>Share the link</button><ul class="mates"></ul><button class="plain" data-ashore>Leave the crew</button></div>
         <button class="done" data-close>Back to the boat</button></dialog>
       <dialog class="sheet paid" aria-labelledby="paid-title"><h2 id="paid-title">Cargo delivered!</h2><ul></ul><p class="total"></p><p class="time"></p>
         <div class="two"><button data-stop>Stop here</button><button data-next>Next job</button></div></dialog>`;
@@ -92,7 +92,7 @@ export class Hud {
     q('[data-start]').addEventListener('click', () => this.onStartCrew(name.value));
     const join = () => { if (cleanCode(code.value).length === 5) this.onJoinCrew(name.value, cleanCode(code.value)); else { code.focus(); code.classList.add('wrong'); } };
     q('[data-join]').addEventListener('click', join); code.addEventListener('keydown', e => { if (e.key === 'Enter') join(); }); code.addEventListener('input', () => code.classList.remove('wrong'));
-    q('[data-share]').addEventListener('click', () => this.onShare()); q('[data-ashore]').addEventListener('click', () => this.onAshore());
+    q('[data-share]').addEventListener('click', () => this.onShare()); q('[data-lead]').addEventListener('click', () => this.onLead()); q('[data-ashore]').addEventListener('click', () => this.onAshore());
     const row = q('.row'); q('.smile').addEventListener('click', () => { row.hidden = !row.hidden; });
     for (const b of root.querySelectorAll<HTMLElement>('[data-emote]')) b.addEventListener('click', () => { row.hidden = true; b.blur(); this.onEmote(Number(b.dataset.emote)); });
     this.speed = q('[data-speed]'); this.dir = q('[data-dir]'); this.note = q('.note'); this.hint = root;
@@ -158,13 +158,15 @@ export class Hud {
   closeCrew() { this.hint.querySelector<HTMLDialogElement>('.crew')!.close(); }
   setName(name: string) { this.hint.querySelector<HTMLInputElement>('.name')!.value = name; }
   crew(g: Game, c: CrewState) {
-    const late = c.waited > 15, key = JSON.stringify([c.code, c.state, c.me, late, g.crew.map(s => [s.id, s.name, s.coat, s.post])]);
+    const late = c.waited > 12, l = c.link, key = JSON.stringify([l, c.code, c.state, c.me, late, g.crew.map(s => [s.id, s.name, s.coat, s.post])]);
     if (key === this.lastCrew) return;
     this.lastCrew = key; const q = <T extends HTMLElement>(s: string) => this.hint.querySelector<T>(s)!, off = c.state === 'off'; if (!off) { q('.crew').classList.remove('invited'); q('.crew h2').textContent = 'Sail with friends'; }
     document.body.classList.toggle('together', c.state === 'on' && g.crew.length > 1);
     q('.alone').hidden = !off; q('.together').hidden = off; q('.shown-code').textContent = c.code; q('[data-share]').hidden = c.state !== 'on';
     q('.mates-btn i').textContent = c.state === 'on' ? String(g.crew.length) : '';
-    q('.state').textContent = c.state === 'finding' ? (late ? 'Still looking. Check the code, and that your friend has the game open. If it never connects, put both devices on the same Wi-Fi, or switch one to mobile data.' : 'Looking for your crew…') : g.crew.length > 1 ? 'You are sailing together. The code still works for others.' : 'Give this code to your friends, or share the link. Keep the game open.';
+    q('.state').textContent = c.state === 'finding' ? (l?.blocked ? 'Found your friend, but these two networks block the link. Put both devices on the same Wi-Fi, or both on mobile data.' : late && l && !l.open ? 'This network does not let the game look for friends. Try other Wi-Fi or mobile data.' : late ? 'Still looking. Check the code, and that your friend has the game open and on the screen.' : 'Looking for your crew…') : g.crew.length > 1 ? 'You are sailing together. The code still works for others.' : 'Give this code to your friends, or share the link. Keep the game open.';
+    q('[data-lead]').hidden = !(c.state === 'finding' && late);
+    q('.servers').textContent = l && (c.state === 'finding' || g.crew.length < 2) ? `Meeting points reached: ${l.open} of ${l.all}` : '';
     const list = q('.mates'); list.replaceChildren(...(c.state === 'on' ? g.crew : []).map(s => { // names come from other people: text only
       const li = document.createElement('li'), dot = document.createElement('i'), who = document.createElement('span'), what = document.createElement('small');
       dot.style.background = COATS[s.coat]; who.textContent = s.id === c.me ? `${s.name} (you)` : s.name; what.textContent = POSTS[s.post]; li.append(dot, who, what); return li; }));

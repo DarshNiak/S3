@@ -100,6 +100,7 @@ function start() {
   const ashore = () => { session?.leave(); session = null; code = ''; address(); remember(''); };
   hud.onStartCrew = name => void embark(name, newCode(), true);
   hud.onJoinCrew = (name, to) => void embark(name, to, false);
+  hud.onLead = () => { session?.takeLead(); remember('host'); };
   hud.onAshore = () => { ashore(); hud.say('You sail alone now'); };
   hud.onShare = async () => {
     const url = address(); url.searchParams.delete('job'); const text = { title: 'Harbour Lights', text: `Come aboard! Crew code ${code}`, url: url.href };
@@ -143,7 +144,7 @@ function start() {
     events.forEach(tell);
     hud.update(game, me(), view.facing);
     const state = !session ? 'off' : session.role === 'finding' ? 'finding' : 'on';
-    hud.crew(game, { code, state, me: me(), waited: session?.waited ?? 0 });
+    hud.crew(game, { code, state, me: me(), waited: session?.waited ?? 0, link: session?.link ?? null });
     if (was === 'finding' && state === 'on') { hud.closeCrew(); lifted = 0; } was = state;
     hud.labels(crew.length < 2 ? [] : crew.flatMap(q => { const p = toWorld(shown, q.x, DECK + (q.s.post === 'helm' ? 2.6 : 1.75), q.z + (q.s.post === 'helm' ? 1 : 0)), at = view.onScreen(p.x, p.y, p.z); return at ? [{ id: q.s.id, name: q.s.name, coat: q.s.coat, ...at }] : []; }), now);
     sound.update(boat); sound.winch(c.moving !== 'no', c.load >= 0 ? GOODS[game.job!.loads[c.load].kind].mass : 0, dt);

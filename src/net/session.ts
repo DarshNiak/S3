@@ -3,10 +3,10 @@
 import { STEP } from '../sim/boat';
 import { leave, MAX_CREW, newSailor, sailor, stepGame, type Game, type GameEvent, type Order, type Orders, type Press } from '../sim/game';
 import { cleanName, pack, unpack, type Packed } from './pack';
-import type { Transport } from './transport';
+import type { Link, Transport } from './transport';
 
 /** Raise when messages or rules change, so different versions never sail together by mistake. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 const SNAP_EVERY = 6, SEND_EVERY = 4, SILENT = 3, ASLEEP = 4, HISTORY = 120, MAX_LEAD = 100;
 const still = (): Order => ({ steer: { throttle: 0, steer: 0 }, move: { x: 0, y: 0 } });
 type Nums = [number, number, number, number];
@@ -16,7 +16,7 @@ const open = (o: unknown): Order => { const [a, b, c, d] = Array.isArray(o) ? o.
 
 interface Friend { name: string; order: Order; presses: { n: number; press: Press }[]; n: number; heard: number }
 type Msg =
-  | { k: 'hi'; name: string; net: number } | { k: 'full' } | { k: 'away' }
+  | { k: 'hi'; name: string; net: number; host: boolean } | { k: 'full' } | { k: 'away' }
   | { k: 'i'; n: number; o: Nums; p: [number, Press][] }
   | { k: 's'; term: number; g: Packed; ack: Record<string, number>; o: Nums; ev: GameEvent[] }
   | { k: 'ping'; x: number; z: number } | { k: 'emote'; e: number };
@@ -38,7 +38,7 @@ export class Session {
   onRefused: (why: 'full' | 'version') => void = () => {};
   private friends = new Map<string, Friend>();
   private n = 0; private past: { n: number; o: Order }[] = []; private unsent: [number, Press][] = [];
-  private clock = 0; private lastSnap = 0; private outbox: GameEvent[] = []; private lead = -1; private hostOrder = still(); private hostGone = false; private greeted = -9; private refused = false;
+  private clock = 0; private lastSnap = 0; private outbox: GameEvent[] = []; private lead = -1; private hostOrder = still(); private hostGone = false; private greeted = -9; private refused = false; private metHost = false;
 
   constructor(private net: Transport, readonly g: Game, private name: string, start: boolean, /** -1 after a reload: a crew that sailed on meanwhile wins */ private term = 0) {
     this.me = net.selfId; this.name = cleanName(name); this.role = start ? 'host' : 'finding';
@@ -50,8 +50,15 @@ export class Session {
   }
   /** seconds spent looking for the crew */
   get waited() { return this.role === 'finding' ? this.clock : 0; }
+  get link(): Link | null { return this.net.link?.() ?? null; }
+  /** Nobody leads (the friend's page was reloaded, or never opened): lead with this boat and take the others aboard. */
+  takeLead() {
+    if (this.role !== 'finding') return;
+    this.role = 'host'; this.host = this.me; this.term = 0;
+    for (const [id, f] of [...this.friends]) this.board(id, f.name);
+  }
   private send(m: Msg, to?: string) { this.net.send(m, to); }
-  private hello(id: string) { this.send({ k: 'hi', name: this.name, net: PROTOCOL }, id); }
+  private hello(id: string) { this.send({ k: 'hi', name: this.name, net: PROTOCOL, host: this.role === 'host' }, id); }
   private isAwake(id: string) { const f = this.friends.get(id); return !!f && this.clock - f.heard < 2.5; }
 
   /** One game step with this player's own order. */
@@ -59,7 +66,7 @@ export class Session {
     const g = this.g; this.n++; this.clock += STEP;
     this.past.push({ n: this.n, o: order }); if (this.past.length > HISTORY) this.past.shift();
     if (order.press) this.unsent.push([this.n, order.press]);
-    if (this.role === 'finding') { stepGame(g, { [this.me]: order }); this.events.push(...g.events.splice(0)); return; }
+    if (this.role === 'finding') { stepGame(g, { [this.me]: order }); this.events.push(...g.events.splice(0)); if (this.n % 60 === 0) this.seek(); return; }
     if (this.role === 'host') {
       const orders: Orders = { [this.me]: order };
       for (const [id, f] of this.friends) {
@@ -86,6 +93,19 @@ export class Session {
     this.send({ k: 's', term: this.term, g: pack(this.g), ack, o: flat(order), ev: this.outbox }); this.outbox = [];
   }
 
+  /** Looking, and met only others who are looking too: after a while the first of them leads. */
+  private seek() {
+    for (const id of this.friends.keys()) this.hello(id);
+    if (this.clock > 5 && !this.metHost && this.friends.size && [...this.friends.keys()].every(id => this.me < id)) this.takeLead();
+  }
+  private board(from: string, name: string) {
+    if (sailor(this.g, from)) return;
+    if (this.g.crew.length >= MAX_CREW) { this.friends.delete(from); this.send({ k: 'full' }, from); return; }
+    const coat = [0, 1, 2, 3].find(c => !this.g.crew.some(s => s.coat === c)) ?? 0;
+    this.g.crew.push(newSailor(from, name, coat)); this.onSay(`${name} came aboard!`);
+    this.snapshot(this.past.at(-1)?.o ?? still());
+  }
+
   /** The host has gone quiet: the first of the crew who is awake takes over, and the trip goes on. */
   private succeed() {
     const next = this.g.crew.map(s => s.id).filter(id => id !== this.host).find(id => id === this.me || this.isAwake(id));
@@ -103,6 +123,7 @@ export class Session {
   }
   private gone(id: string) {
     const name = sailor(this.g, id)?.name;
+    if (this.role === 'finding') this.metHost = false;
     if (this.role === 'guest' && id === this.host) { this.hostGone = true; this.friends.delete(id); return; }
     if (this.role === 'host') { this.drop(id); if (name) this.onSay(`${name} went ashore`); } else this.friends.delete(id);
   }
@@ -114,11 +135,8 @@ export class Session {
       if (m.net !== PROTOCOL) { if (this.role === 'finding') this.refuse('version'); else this.onSay('A friend has another version. Reload on both devices'); this.hello(from); return; }
       const name = cleanName(m.name);
       if (f) f.name = name; else this.friends.set(from, { name, order: still(), presses: [], n: 0, heard: this.clock });
-      if (this.role !== 'host' || sailor(this.g, from)) return;
-      if (this.g.crew.length >= MAX_CREW) { this.friends.delete(from); this.send({ k: 'full' }, from); return; }
-      const coat = [0, 1, 2, 3].find(c => !this.g.crew.some(s => s.coat === c)) ?? 0;
-      this.g.crew.push(newSailor(from, name, coat)); this.onSay(`${name} came aboard!`);
-      this.snapshot(this.past.at(-1)?.o ?? still());
+      if (m.host) this.metHost = true;
+      if (this.role === 'host') this.board(from, name);
     } else if (m.k === 'full') { if (this.role === 'finding') this.refuse('full'); }
     else if (m.k === 'away') { if (this.role === 'guest' && from === this.host) this.lastSnap = -99; else if (f) f.heard = -99; }
     else if (m.k === 'i') {

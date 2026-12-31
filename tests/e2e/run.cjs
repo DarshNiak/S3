@@ -143,7 +143,7 @@ function relay() {
     if (k === 'REQ') { subs.get(w).set(a, f); w.send(JSON.stringify(['EOSE', a])); } else if (k === 'CLOSE') subs.get(w).delete(a);
     else if (k === 'EVENT') { w.send(JSON.stringify(['OK', a.id, true, ''])); for (const [c, m] of subs) for (const [id, q] of m) if (q.some(x => fits(x, a))) c.send(JSON.stringify(['EVENT', id, a])); }
   }); });
-  return new Promise(r => wss.on('listening', () => r({ port: wss.address().port, close: () => { for (const c of wss.clients) c.terminate(); wss.close(); } })));
+  return new Promise(r => wss.on('listening', () => r({ port: wss.address().port, drop: () => { for (const c of wss.clients) c.terminate(); }, close: () => { for (const c of wss.clients) c.terminate(); wss.close(); } })));
 }
 // Three devices with real peer-to-peer links: join by code and by link, share the work, lose the host, reload.
 async function crew(browser, url) {
@@ -153,6 +153,8 @@ async function crew(browser, url) {
   await A.page.locator('.mates-btn').click(); await A.shot('menu'); await A.page.locator('.name').fill('Asha'); await A.page.locator('[data-start]').click();
   await W(A.page, () => /^\w{5}$/.test(document.querySelector('.shown-code').textContent) && window.harbour.session); await A.shot('code');
   const code = await A.page.locator('.shown-code').innerText(); assert.match(A.page.url(), new RegExp(`crew=${code}`));
+  // sending the link takes the host to another app: a phone cuts the page's connections meanwhile
+  await W(A.page, () => /reached: 1 of 2/.test(document.querySelector('.servers').textContent)); r.drop();
   await A.page.locator('.crew [data-close]').click();
   await B.page.locator('.mates-btn').click(); await B.page.locator('.name').fill('Wade <b>'); await B.page.locator('.code').fill(code.toLowerCase()); await B.page.keyboard.press('Enter');
   const crewOf = n => [A, B].map(p => W(p.page, k => window.harbour.game.crew.length === k, n)); const t0 = Date.now();
@@ -185,7 +187,7 @@ async function crew(browser, url) {
   await B.page.keyboard.up('KeyW');
   // a reload brings you straight back aboard
   await C.page.reload(); await W(C.page, () => window.harbour?.session && window.harbour.session.role !== 'finding' && window.harbour.game.crew.length === 2);
-  assert.deepEqual([...A.errors, ...B.errors, ...C.errors], []); await Promise.all([B.ctx.close(), C.ctx.close()]); r.close();
+  assert.deepEqual([...A.errors, ...B.errors, ...C.errors].filter(e => !/WebSocket connection to 'ws:\/\/localhost/.test(e)), []); await Promise.all([B.ctx.close(), C.ctx.close()]); r.close();
   return `crew: ok, joined in ${(took / 1000).toFixed(1)} s, sailed on ${(back / 1000).toFixed(1)} s after the host left (name gone after ${(gone / 1000).toFixed(1)} s)`;
 }
 async function laptop(browser, url) {

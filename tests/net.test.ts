@@ -74,6 +74,12 @@ describe('a crew on a poor link', () => {
     c.asleep.add(b); b.leave(); c.run(200); const [h, guest] = a.role === 'host' ? [a, d] : [d, a]; expect(h.role).toBe('host'); expect(guest.role).toBe('guest'); expect(guest.host).toBe(h.me);
     expect(h.g.crew.map(s => s.id).sort()).toEqual(['a', d.me].sort());
   });
+  it('two who are both looking find each other, and one alone can lead', () => {
+    const hub = new MemoryHub(poor), all = ['x', 'y'].map(id => new Session(hub.join(id), newGame(id), id, false));
+    for (let i = 0; i < 600; i++) { for (const s of all) s.step(order()); hub.tick(); }
+    expect(all.map(s => s.role)).toEqual(['host', 'guest']); expect(all[1].g.crew.map(s => s.id)).toEqual(['x', 'y']);
+    const one = new Session(new MemoryHub().join('z'), newGame('z'), 'z', false); for (let i = 0; i < 900; i++) one.step(order()); expect(one.role).toBe('finding'); one.takeLead(); expect(one.role).toBe('host');
+  });
   it('a player alone after everyone left keeps the boat', () => { const c = crew(2, poor), [a, b] = c.all; c.run(150); c.asleep.add(a); a.leave(); c.run(60); expect(b.role).toBe('host'); expect(b.g.crew.map(s => s.id)).toEqual(['b']); });
   it('stays in step through long rough play by four', () => {
     const c = crew(4, poor); c.run(200); const press = ['walk', 'steer', 'crane', 'lower', 'engine', 'stoke', 'lamp', 'leave'] as const;
