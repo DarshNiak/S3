@@ -41,7 +41,7 @@ describe('boat', () => {
     expect(maxX - minX).toBeLessThan(60);
   });
   it('goes astern, slower', () => {
-    const b = sail(newBoat(), { throttle: -1, steer: 0 }, 12);
+    const b = sail(newBoat(0, 400), { throttle: -1, steer: 0 }, 12);
     expect(b.u).toBeLessThan(-2); expect(b.u).toBeGreaterThan(-TOP_SPEED * 0.8);
   });
   it('bumps off the lighthouse rock and never enters it', () => {

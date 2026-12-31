@@ -27,18 +27,25 @@ async function phone(browser, url, name, device) {
   const { page, ctx, errors, shot } = await open(browser, url, name, { ...device, deviceScaleFactor: 1 });
   const { width: W, height: H } = page.viewportSize();
   await shot('start');
-  if (H > W) for (const s of ['.base', '.act']) { const b = await page.locator(s).boundingBox(); assert(b.y >= H * 0.6 && b.y + b.height <= H && b.x >= 0 && b.x + b.width <= W, `${s} is within thumb reach`); }
+  if (H > W) for (const s of ['.base', '.act', '.second']) { const b = await page.locator(s).boundingBox(); assert(b.y >= H * 0.6 && b.y + b.height <= H && b.x >= 0 && b.x + b.width <= W, `${s} is within thumb reach`); }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), W, 'no sideways scroll');
   const cdp = await ctx.newCDPSession(page), b = await page.locator('.base').boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
   await touch(cdp, 'touchStart', [[x, y]]); await touch(cdp, 'touchMove', [[x + 30, y - 60]]);
   await until(page, () => window.harbour.boat.u > 4 && window.harbour.boat.heading < -0.15);
   // the other thumb sounds the horn while the first keeps steering
-  const a = await page.locator('.act').boundingBox();
-  await touch(cdp, 'touchStart', [[x + 30, y - 60], [a.x + 40, a.y + 40]]);
+  const a = await page.locator('.second').boundingBox();
+  await touch(cdp, 'touchStart', [[x + 30, y - 60], [a.x + 25, a.y + 25]]);
   assert((await state(page)).input.throttle > 0.5, 'still steering while the horn is pressed');
   await shot('sailing');
   await touch(cdp, 'touchEnd', []);
   await until(page, () => window.harbour.input.throttle === 0);
+  // leave the wheel and walk about with the same stick
+  const big = await page.locator('.act').boundingBox();
+  await touch(cdp, 'touchStart', [[big.x + 40, big.y + 40]]); await touch(cdp, 'touchEnd', []);
+  await until(page, () => window.harbour.game.post === 'walk');
+  await touch(cdp, 'touchStart', [[x, y]]); await touch(cdp, 'touchMove', [[x, y + 60]]);
+  await until(page, () => window.harbour.game.sailor.z < -1.2 || Math.abs(window.harbour.game.sailor.x) > 0.3 || window.harbour.game.sailor.speed > 1); await touch(cdp, 'touchEnd', []);
+  await page.waitForTimeout(500); await shot('walking');
   if (H > W) { // turning the phone keeps the trip going
     const was = await state(page);
     await page.setViewportSize({ width: H, height: W });
@@ -55,7 +62,7 @@ async function wheel(browser, url, name, device) {
   await page.locator('.done').click();
   await page.reload(); await until(page, () => window.harbour?.view.renderer.info.render.frame > 2); // the choice is remembered
   const { width: W, height: H } = page.viewportSize(), box = s => page.locator(s).boundingBox();
-  const parts = await Promise.all(['.wheel', '.rudder', '.lever', '.act'].map(box));
+  const parts = await Promise.all(['.wheel', '.rudder', '.lever', '.act', '.second'].map(box));
   for (const [i, a] of parts.entries()) {
     assert(a.x >= 0 && a.y >= (H > W ? H * 0.6 : 60) && a.x + a.width <= W && a.y + a.height <= H, `part ${i} is within reach: ${JSON.stringify(a)}`);
     for (const b of parts.slice(i + 1)) assert(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1, 'controls do not overlap');
@@ -88,13 +95,52 @@ async function wheel(browser, url, name, device) {
   assert.deepEqual(errors, []); await ctx.close();
   return `${name}: ok`;
 }
+// A robot inside the page plays a whole job with real key presses.
+async function job(browser, url, name, opts) {
+  const { page, ctx, errors, shot } = await open(browser, url + '?job=3', name, opts);
+  await page.evaluate(() => {
+    const G = window.harbour.game, down = new Set(), drops = [[-0.75, -2.9], [0.75, -2.9], [-0.9, -1.6]];
+    const key = (code, on) => { if (on === down.has(code)) return; on ? down.add(code) : down.delete(code); dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, bubbles: true, cancelable: true })); };
+    const press = c => { key(c, true); key(c, false); };
+    const go = (dx, dz, tol) => { key('KeyA', dx > tol); key('KeyD', dx < -tol); key('KeyW', dz > tol); key('KeyS', dz < -tol); return Math.abs(dx) <= tol && Math.abs(dz) <= tol; };
+    const beside = i => { const l = G.job.loads[i], b = G.boat; Object.assign(b, { x: l.x + 5, z: l.z + 2, u: 0, v: 0, yaw: 0, heading: 0 }); };
+    let n = 0, t0 = G.t, placed = false; beside(0);
+    const timer = setInterval(() => {
+      const s = G.sailor, c = G.crane, b = G.boat;
+      if (n === 3) { go(0, 0, 9); clearInterval(timer); window.loaded = true; return; }
+      if (G.post === 'helm') { press('KeyE'); return; }
+      if (G.post === 'walk') { const r = s.x < 0.65 ? [0.9, -0.6] : [0.85, -1.5]; if (Math.hypot(s.x - 0.85, s.z + 1.5) < 0.5) { go(0, 0, 9); press('KeyE'); } else go(r[0] - s.x, r[1] - s.z, 0.12); return; }
+      if (c.moving !== 'no') { go(0, 0, 9); return; }
+      if (c.load < 0) {
+        const l = G.job.loads[n]; if (l.at === 'deck') { n++; if (n < 3) { beside(n); t0 = G.t; } return; }
+        if (G.t - t0 < 7) return;
+        const h = b.heading, dx = l.x - b.x, dz = l.z - b.z, x = dx * Math.cos(h) - dz * Math.sin(h), z = dx * Math.sin(h) + dz * Math.cos(h);
+        if (go(x - c.x, z - c.z, 0.15)) press('Space');
+      } else if (go(drops[n][0] - c.x, drops[n][1] - c.z, 0.12)) press('Space');
+    }, 25);
+  });
+  const W = f => page.waitForFunction(f, null, { timeout: 75000 });
+  await W(() => window.harbour.game.post === 'winch' && window.harbour.game.t > 6); await shot('crane');
+  await W(() => window.harbour.game.crane.load >= 0 && window.harbour.game.crane.moving === 'no'); await shot('lifted');
+  await W(() => window.loaded); await shot('loaded');
+  await page.keyboard.press('KeyQ'); assert.equal(await page.evaluate(() => window.harbour.game.post), 'walk');
+  await page.waitForTimeout(800); await shot('on-deck');
+  await page.evaluate(() => Object.assign(window.harbour.boat, { x: 0, z: 14, heading: Math.PI, u: 0 })); await page.waitForTimeout(1200); await shot('harbour');
+  await page.evaluate(() => Object.assign(window.harbour.boat, { x: 0, z: 3, heading: 0, u: 0 }));
+  await W(() => document.querySelector('.paid').open); await page.waitForTimeout(900); await shot('paid');
+  assert.match(await page.locator('.total').innerText(), /[1-9]\d+ coins/);
+  const [stop, next] = await Promise.all(['[data-stop]', '[data-next]'].map(q => page.locator(q).boundingBox())); assert(Math.abs(stop.width - next.width) < 2 && stop.height === next.height, 'stopping is as easy as going on');
+  await page.locator('[data-next]').click(); assert.equal(await page.evaluate(() => window.harbour.game.job.done), false);
+  assert.deepEqual(errors, []); await ctx.close();
+  return `${name}: ok`;
+}
 async function laptop(browser, url) {
   const { page, ctx, errors, shot } = await open(browser, url, 'laptop', { viewport: { width: 1280, height: 760 } });
   await shot('start');
   assert(!(await page.locator('.zone').isVisible()), 'no thumb stick on a laptop');
   await page.keyboard.down('KeyW'); await page.keyboard.down('KeyD');
   await until(page, () => window.harbour.boat.u > 4 && window.harbour.boat.heading < -0.4);
-  await page.keyboard.up('KeyD'); await page.keyboard.press('KeyE'); await page.keyboard.press('Space');
+  await page.keyboard.up('KeyD'); await page.keyboard.press('KeyQ'); await page.keyboard.press('Space');
   await until(page, () => window.harbour.boat.u > 8); await shot('sailing');
   await page.keyboard.up('KeyW');
   await page.mouse.move(700, 300); await page.mouse.down(); await page.mouse.move(900, 340, { steps: 4 }); await page.mouse.up(); await page.mouse.wheel(0, 200);
@@ -111,8 +157,10 @@ async function laptop(browser, url) {
   let url = process.env.URL;
   if (!url) { await new Promise(r => server.listen(0, r)); url = `http://localhost:${server.address().port}/S3/`; }
   const browser = await chromium.launch();
-  const all = await Promise.allSettled([phone(browser, url, 'portrait', devices['iPhone 13']), phone(browser, url, 'landscape', devices['iPhone 13 landscape']), laptop(browser, url),
-    wheel(browser, url, 'wheel-portrait', devices['iPhone 13']), wheel(browser, url, 'wheel-landscape', devices['iPhone 13 landscape']), wheel(browser, url, 'wheel-small', { ...devices['iPhone SE'], viewport: { width: 320, height: 520 } }), wheel(browser, url, 'wheel-laptop', { viewport: { width: 1280, height: 760 }, hasTouch: true })]);
+  const only = process.env.ONLY, plays = [() => phone(browser, url, 'portrait', devices['iPhone 13']), () => phone(browser, url, 'landscape', devices['iPhone 13 landscape']), () => laptop(browser, url),
+    () => job(browser, url, 'job-portrait', { ...devices['iPhone 13'], deviceScaleFactor: 1 }), () => job(browser, url, 'job-laptop', { viewport: { width: 1280, height: 760 } }),
+    () => wheel(browser, url, 'wheel-portrait', devices['iPhone 13']), () => wheel(browser, url, 'wheel-landscape', devices['iPhone 13 landscape']), () => wheel(browser, url, 'wheel-small', { ...devices['iPhone SE'], viewport: { width: 320, height: 520 } }), () => wheel(browser, url, 'wheel-laptop', { viewport: { width: 1280, height: 760 }, hasTouch: true })];
+  const all = await Promise.allSettled(plays.filter((_, i) => !only || only.split(',').includes(String(i))).map(p => p()));
   await browser.close(); server.close();
   for (const r of all) console.log(r.status === 'fulfilled' ? r.value : `FAILED ${r.reason?.stack || r.reason}`);
   process.exit(all.some(r => r.status === 'rejected') ? 1 : 0);

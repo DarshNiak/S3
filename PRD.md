@@ -70,7 +70,8 @@ The game runs on phones and laptops from the same link, and friends on either ca
 | --- | --- | --- |
 | Move and steer: joystick (default) | Thumb joystick, bottom left | WASD or arrow keys |
 | Move and steer: ship’s wheel (option) | Wheel with two turns each way, rudder bar below it, gas and brake lever on the right. A double tap returns either one to the middle at a steady speed | The same, by dragging or with the keys |
-| Act | One large button, bottom right, that changes with what is nearby | E or left click |
+| Act | One large button, bottom right, that changes with what is nearby | E |
+| Horn, or leave the crane | Small button above it | Q |
 | Look around | Drag the upper part of the screen | Drag with the mouse |
 | Zoom | Pinch | Mouse wheel |
 | Job card | Slim strip at the top, tap to open | Panel at the side |

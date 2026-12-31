@@ -13,6 +13,10 @@ export interface Boat {
   y: number; vy: number; pitch: number; vpitch: number; roll: number; vroll: number;
 }
 
+/** How the load aboard leans the boat (rad) and pushes it down (m). */
+export interface Trim { roll: number; pitch: number; sink: number }
+const EMPTY: Trim = { roll: 0, pitch: 0, sink: 0 };
+
 export const STEP = 1 / 60;
 export const TOP_SPEED = 11;
 const REVERSE = 0.4, ACCEL = 3.2, TURN = 0.62, HULL = 3.2;
@@ -23,7 +27,7 @@ export function newBoat(x = 0, z = 0, heading = 0): Boat {
 }
 
 /** One step of STEP seconds at sea time t. Returns how hard the boat hit something (m/s; 0 = nothing). */
-export function stepBoat(b: Boat, input: Input, t: number, rocks: Rock[] = ROCKS): number {
+export function stepBoat(b: Boat, input: Input, t: number, rocks: Rock[] = ROCKS, trim: Trim = EMPTY): number {
   const dt = STEP;
   const throttle = clamp(input.throttle, -1, 1), steer = clamp(input.steer, -1, 1);
   b.power += (throttle - b.power) * (1 - Math.exp(-dt * 3));
@@ -67,9 +71,9 @@ export function stepBoat(b: Boat, input: Input, t: number, rocks: Rock[] = ROCKS
   const L = 3.2, W = 1.5;
   const bow = heightAt(b.x + s * L, b.z + c * L, t), stern = heightAt(b.x - s * L, b.z - c * L, t);
   const port = heightAt(b.x + c * W, b.z - s * W, t), star = heightAt(b.x - c * W, b.z + s * W, t);
-  const wantY = (bow + stern + port + star) / 4;
-  const wantPitch = -Math.atan((bow - stern) / (2 * L)) - 0.055 * clamp(b.u / TOP_SPEED, 0, 1) - 0.05 * (b.power - b.u / TOP_SPEED);
-  const wantRoll = Math.atan((port - star) / (2 * W)) + b.yaw * b.u * 0.028;
+  const wantY = (bow + stern + port + star) / 4 - trim.sink;
+  const wantPitch = -Math.atan((bow - stern) / (2 * L)) - 0.055 * clamp(b.u / TOP_SPEED, 0, 1) - 0.05 * (b.power - b.u / TOP_SPEED) + trim.pitch;
+  const wantRoll = Math.atan((port - star) / (2 * W)) + b.yaw * b.u * 0.028 + trim.roll;
   b.vy += ((wantY - b.y) * 40 - b.vy * 8) * dt; b.y += b.vy * dt;
   b.vpitch += ((wantPitch - b.pitch) * 22 - b.vpitch * 5.5) * dt; b.pitch += b.vpitch * dt;
   b.vroll += ((wantRoll - b.roll) * 18 - b.vroll * 3.6) * dt; b.roll += b.vroll * dt;

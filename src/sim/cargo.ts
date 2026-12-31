@@ -1,0 +1,24 @@
+// Things worth raising from a wreck.
+export type Kind = 'piano' | 'oranges' | 'bell' | 'tub' | 'goose' | 'rum' | 'safe' | 'gramophone';
+export interface Goods { name: string; mass: number; value: number; r: number; h: number }
+export const GOODS: Record<Kind, Goods> = {
+  piano: { name: 'Grand piano', mass: 1.7, value: 140, r: 0.62, h: 0.95 },
+  safe: { name: 'Locked safe', mass: 2.0, value: 160, r: 0.48, h: 0.95 },
+  bell: { name: 'Ship’s bell', mass: 1.3, value: 95, r: 0.46, h: 0.95 },
+  goose: { name: 'Golden goose', mass: 1.2, value: 120, r: 0.45, h: 1.05 },
+  tub: { name: 'Bathtub', mass: 1.0, value: 75, r: 0.6, h: 0.65 },
+  oranges: { name: 'Crate of oranges', mass: 0.8, value: 60, r: 0.46, h: 0.7 },
+  gramophone: { name: 'Gramophone', mass: 0.6, value: 85, r: 0.4, h: 1.0 },
+  rum: { name: 'Barrel of ginger beer', mass: 0.9, value: 65, r: 0.4, h: 0.9 },
+};
+export const HEAVY: Kind[] = ['piano', 'safe', 'bell'], LIGHT: Kind[] = ['goose', 'tub', 'oranges', 'gramophone', 'rum'];
+
+export interface Load {
+  kind: Kind;
+  /** sunk: in the water at x, z · hook: on the crane · deck: aboard at x, z in boat space · home: on the pier */
+  at: 'sunk' | 'hook' | 'deck' | 'home';
+  x: number; z: number; vx: number; vz: number; face: number;
+  /** knocks taken: each costs a little pay */
+  knocks: number;
+}
+export const worth = (l: Load) => Math.round(GOODS[l.kind].value * Math.max(0.5, 1 - 0.1 * l.knocks));

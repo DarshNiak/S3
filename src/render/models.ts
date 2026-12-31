@@ -1,7 +1,10 @@
 // Everything solid is built in code from simple shapes with painted corners: no downloaded art.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BUOYS, LIGHTHOUSE } from '../sim/world';
+import type { Kind } from '../sim/cargo';
+import { CRANE, DECK, RIBS } from '../sim/deck';
+import { TIP } from '../sim/game';
+import { BUOYS, HARBOUR, LIGHTHOUSE, PIER } from '../sim/world';
 
 type V3 = [number, number, number];
 /** One painted part, ready to be merged with others into a single draw call. */
@@ -25,17 +28,13 @@ function solid(parts: THREE.BufferGeometry[], shadow = true): THREE.Mesh {
 }
 
 // ---------------------------------------------------------------- hull
-/** along the boat: z, half width, how high the side stands */
-const RIBS: V3[] = [[-4.0, 1.28, 1.12], [-3.2, 1.5, 1.08], [-1.4, 1.64, 1.08], [0.6, 1.62, 1.14], [2.2, 1.34, 1.32], [3.4, 0.82, 1.6], [4.25, 0.26, 1.88], [4.55, 0.03, 2.0]];
-const DECK = 0.62;
-function hull(): THREE.BufferGeometry[] {
+function hull(colors = ['#7c2f2a', '#8d3630', '#1f5673', '#f1e2c3', '#1f5673'], planks = '#b98a58'): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
   // rows from keel to rail: share of the width, height, colour of the strip above it
-  const row = (r: V3, k: number): V3 => {
+  const row = (r: readonly [number, number, number], k: number): V3 => {
     const bow = Math.max(0, r[0] - 1.5) * 0.12;
     return ([[0, -0.75 + bow, r[0]], [r[1] * 0.72, -0.45 + bow, r[0]], [r[1] * 0.93, 0.1, r[0]], [r[1] * 0.99, r[2] - 0.34, r[0]], [r[1] * 1.03, r[2] - 0.2, r[0]], [r[1], r[2], r[0]]] as V3[])[k];
   };
-  const colors = ['#7c2f2a', '#8d3630', '#1f5673', '#f1e2c3', '#1f5673'];
   colors.forEach((color, k) => {
     const p: number[] = [];
     for (let i = 0; i + 1 < RIBS.length; i++) for (const side of [1, -1]) {
@@ -56,7 +55,7 @@ function hull(): THREE.BufferGeometry[] {
     }
   }
   const tri = (p: number[], c: string) => part(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3)), c);
-  out.push(tri(deck, '#b98a58'), tri(rail, '#8a5a34'), part(box(2.6, 0.07, 0.2), '#8a5a34', [0, 1.14, -3.98]));
+  out.push(tri(deck, planks), tri(rail, '#8a5a34'), part(box(2.6, 0.07, 0.2), '#8a5a34', [0, 1.14, -3.98]));
   return out;
 }
 
@@ -79,21 +78,19 @@ export function makeBoat(): BoatModel {
     part(tube(0.05, 0.07, 1.9, 6), wood, [0, DECK + 2.8, 0.95]), part(box(0.9, 0.05, 0.05), wood, [0, DECK + 3.2, 0.95]),
     part(tube(0.12, 0.15, 0.08, 8), dark, [0, DECK + 3.78, 0.95]), part(new THREE.ConeGeometry(0.16, 0.14, 8), dark, [0, DECK + 4.1, 0.95]),
   );
-  // salvage crane on the after deck, stowed
+  // the crane's foot and its winch: the moving part is built in makeCrane()
   p.push(
-    part(tube(0.24, 0.32, 0.35), steel, [0, DECK + 0.17, -1.35]), part(tube(0.12, 0.14, 1.3, 8), '#e0a13a', [0, DECK + 0.9, -1.35]),
-    part(box(0.14, 0.16, 2.3), '#e0a13a', [0, DECK + 1.75, -2.35], [0.22, 0, 0]), part(tube(0.015, 0.015, 0.9, 4), dark, [0, DECK + 1.5, -3.4]),
-    part(new THREE.TorusGeometry(0.09, 0.03, 5, 8, 4.6), steel, [0, DECK + 0.98, -3.4]),
-    part(tube(0.17, 0.17, 0.6, 10), steel, [0, DECK + 0.45, -1.8], [0, 0, Math.PI / 2]), part(tube(0.24, 0.24, 0.05, 10), dark, [0.3, DECK + 0.45, -1.8], [0, 0, Math.PI / 2]), part(tube(0.24, 0.24, 0.05, 10), dark, [-0.3, DECK + 0.45, -1.8], [0, 0, Math.PI / 2]),
+    part(tube(0.3, 0.4, 0.3), steel, [CRANE.x, DECK + 0.15, CRANE.z]),
+    part(tube(0.15, 0.15, 0.42, 10), steel, [0.28, DECK + 0.62, CRANE.z], [0, 0, Math.PI / 2]), part(tube(0.24, 0.24, 0.05, 12), '#e0a13a', [0.5, DECK + 0.62, CRANE.z], [0, 0, Math.PI / 2]),
+    part(box(0.05, 0.3, 0.05), wood, [0.56, DECK + 0.74, CRANE.z]), part(box(0.18, 0.05, 0.05), dark, [0.62, DECK + 0.88, CRANE.z]),
   );
-  // tyres, lifebuoys, crates, a coil of rope and an anchor
+  // tyres, lifebuoys, a coil of rope and an anchor
   for (const s of [-1, 1]) {
     for (const z of [-2.4, -0.7, 1.0]) p.push(part(new THREE.TorusGeometry(0.26, 0.11, 7, 12), '#23262b', [s * 1.72, 0.5, z], [0, Math.PI / 2, 0]));
     p.push(part(new THREE.TorusGeometry(0.23, 0.07, 7, 12), '#f0643c', [s * 0.92, DECK + 0.55, 0.45], [0, Math.PI / 2, 0]));
   }
   p.push(
-    part(box(0.62, 0.5, 0.62), '#a8713f', [-0.85, DECK + 0.25, -3.0], [0, 0.2, 0]), part(box(0.44, 0.38, 0.44), '#c08a52', [-0.9, DECK + 0.69, -3.0], [0, -0.3, 0]),
-    part(new THREE.TorusGeometry(0.26, 0.08, 6, 12), '#d9c08c', [0.85, DECK + 0.08, -2.9], [Math.PI / 2, 0, 0]), part(new THREE.TorusGeometry(0.22, 0.07, 6, 12), '#cdb27c', [0.85, DECK + 0.2, -2.9], [Math.PI / 2, 0, 0]),
+    part(new THREE.TorusGeometry(0.2, 0.07, 6, 12), '#d9c08c', [0.45, DECK + 0.08, 2.35], [Math.PI / 2, 0, 0]), part(new THREE.TorusGeometry(0.17, 0.06, 6, 12), '#cdb27c', [0.45, DECK + 0.18, 2.35], [Math.PI / 2, 0, 0]),
     part(tube(0.12, 0.12, 0.34, 8), steel, [0, DECK + 0.3, 3.0]), part(box(0.6, 0.1, 0.1), steel, [0, DECK + 0.46, 3.0]),
   );
   const group = new THREE.Group();
@@ -119,7 +116,7 @@ export function makeBoat(): BoatModel {
   return { group, lamp, flag };
 }
 
-function glow(): THREE.Texture {
+export function glow(): THREE.Texture {
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d')!, r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   r.addColorStop(0, 'rgba(255,255,255,.9)'); r.addColorStop(0.25, 'rgba(255,255,255,.35)'); r.addColorStop(1, 'rgba(255,255,255,0)');
@@ -165,4 +162,112 @@ export function makeLighthouse(): THREE.Object3D {
   const m = solid(p, false);
   m.position.set(LIGHTHOUSE.x, 0, LIGHTHOUSE.z);
   return m;
+}
+
+// ---------------------------------------------------------------- crane, sailor, cargo
+export interface CraneModel { group: THREE.Group; aim(x: number, z: number): void; rope: THREE.Mesh; hook: THREE.Object3D }
+export function makeCrane(): CraneModel {
+  const group = new THREE.Group(), yellow = '#e6a93c', dark = '#2b2f36', H = 1.75;
+  const boom = solid([part(box(0.13, 0.15, 1), yellow, [0, 0, 0.5]), part(box(0.18, 0.2, 0.06), dark, [0, 0, 0.02]), part(tube(0.11, 0.11, 0.08, 10), dark, [0, 0, 0.985], [0, 0, Math.PI / 2], [1, 1, 0.35])]);
+  const mast = solid([part(tube(0.13, 0.16, H - 0.25, 8), yellow, [0, (H - 0.25) / 2 + 0.25, 0]), part(tube(0.18, 0.18, 0.16, 10), dark, [0, H, 0])]);
+  boom.position.y = H; group.add(mast, boom); group.position.set(CRANE.x, DECK, CRANE.z);
+  const rope = new THREE.Mesh(tube(0.022, 0.022, 1, 5), new THREE.MeshStandardMaterial({ color: '#3a3430' }));
+  const hook = solid([part(tube(0.09, 0.09, 0.16, 8), '#c8452f', [0, 0.16, 0]), part(new THREE.TorusGeometry(0.11, 0.035, 6, 10, 4.7), '#aab4bd', [0, 0, 0], [0, 0, 2.3])]);
+  return {
+    group, rope, hook,
+    aim(x, z) {
+      const dx = x - CRANE.x, dz = z - CRANE.z, r = Math.hypot(dx, dz), up = TIP - DECK - H;
+      group.rotation.y = Math.atan2(dx, dz);
+      boom.rotation.x = -Math.atan2(up, r); boom.scale.z = Math.hypot(r, up);
+    },
+  };
+}
+
+export interface SailorModel { group: THREE.Group; pose(t: number, speed: number, work: number): void }
+/** A small sailor in a yellow raincoat. */
+export function makeSailor(coat = '#f2b632'): SailorModel {
+  const group = new THREE.Group(), body = new THREE.Group(), skin = '#e3a27a', navy = '#26415a';
+  body.add(solid([
+    part(tube(0.17, 0.25, 0.52, 10), coat, [0, 0.62, 0]), part(tube(0.255, 0.26, 0.05, 10), '#d99a1e', [0, 0.37, 0]), part(tube(0.12, 0.17, 0.1, 10), navy, [0, 0.91, 0]),
+    part(new THREE.SphereGeometry(0.17, 10, 8), skin, [0, 1.07, 0]), part(new THREE.SphereGeometry(0.03, 6, 5), '#d08a62', [0, 1.05, 0.17]),
+    part(new THREE.SphereGeometry(0.022, 6, 5), '#2b2320', [0.06, 1.1, 0.155]), part(new THREE.SphereGeometry(0.022, 6, 5), '#2b2320', [-0.06, 1.1, 0.155]),
+    part(new THREE.SphereGeometry(0.185, 10, 6, 0, 7, 0, 1.45), coat, [0, 1.12, -0.01]), part(tube(0.2, 0.29, 0.05, 12), coat, [0, 1.13, -0.04]),
+    part(box(0.03, 0.03, 0.02), navy, [0, 0.72, 0.21]), part(box(0.03, 0.03, 0.02), navy, [0, 0.58, 0.235]),
+  ]));
+  const limb = (x: number, y: number, parts: THREE.BufferGeometry[]) => { const g = new THREE.Group(); g.position.set(x, y, 0); g.add(solid(parts)); return g; };
+  const leg = () => [part(tube(0.075, 0.075, 0.26, 7), navy, [0, -0.12, 0]), part(box(0.14, 0.14, 0.24), '#c8452f', [0, -0.29, 0.035])];
+  const arm = () => [part(tube(0.06, 0.075, 0.34, 7), coat, [0, -0.16, 0]), part(new THREE.SphereGeometry(0.065, 7, 6), skin, [0, -0.36, 0])];
+  const L = limb(0.1, 0.36, leg()), R = limb(-0.1, 0.36, leg()), A = limb(0.22, 0.83, arm()), B = limb(-0.22, 0.83, arm());
+  body.add(A, B); group.add(body, L, R); group.scale.setScalar(1.12);
+  let step = 0, last = 0;
+  return {
+    group,
+    pose(t, speed, work) {
+      const dt = Math.min(0.1, Math.max(0, t - last)); last = t; step += dt * speed * 5.2;
+      const k = Math.min(1, speed / 2), s = Math.sin(step);
+      L.rotation.x = s * 0.85 * k; R.rotation.x = -s * 0.85 * k;
+      A.rotation.set(-s * 0.7 * k - work * (1.1 + Math.sin(t * 9) * 0.35), 0, 0.18); B.rotation.set(s * 0.7 * k - work * (1.1 - Math.sin(t * 9) * 0.35), 0, -0.18);
+      body.position.y = Math.abs(Math.cos(step)) * 0.05 * k + Math.sin(t * 2.2) * 0.008; body.rotation.z = s * 0.06 * k; body.rotation.x = 0.1 * k + work * 0.18;
+    },
+  };
+}
+
+/** Cargo stands on y = 0 and is as tall as GOODS says. */
+export function makeGoods(kind: Kind): THREE.Mesh {
+  const wood = '#a8713f', pale = '#c99860', gold = '#e8b84a', dark = '#26282d', p: THREE.BufferGeometry[] = [];
+  if (kind === 'piano') {
+    p.push(part(box(0.95, 0.22, 0.75), dark, [0, 0.52, 0.02]), part(tube(0.42, 0.42, 0.22, 14), dark, [0.12, 0.52, 0.3]), part(box(0.9, 0.05, 0.2), '#f5efe2', [0, 0.6, -0.44]), part(box(0.95, 0.08, 0.24), dark, [0, 0.54, -0.44]),
+      part(box(0.85, 0.03, 0.7), '#33363d', [0.05, 0.8, 0.2], [0, 0, 0.5]), part(box(0.6, 0.2, 0.03), '#33363d', [0, 0.74, -0.3]));
+    for (let i = 0; i < 6; i++) p.push(part(box(0.045, 0.03, 0.12), dark, [-0.36 + i * 0.145, 0.635, -0.41]));
+    for (const [x, z] of [[-0.38, -0.35], [0.38, -0.35], [0.1, 0.55]]) p.push(part(tube(0.045, 0.06, 0.42, 6), gold, [x, 0.21, z]));
+  } else if (kind === 'safe') {
+    p.push(part(box(0.78, 0.86, 0.72), '#4b5a66', [0, 0.5, 0]), part(box(0.62, 0.68, 0.05), '#5f707d', [0, 0.5, -0.37]), part(tube(0.12, 0.12, 0.07, 12), gold, [-0.1, 0.55, -0.42], [Math.PI / 2, 0, 0]), part(box(0.05, 0.24, 0.06), gold, [0.2, 0.52, -0.42]));
+    for (const x of [-0.3, 0.3]) for (const z of [-0.26, 0.26]) p.push(part(box(0.12, 0.1, 0.12), dark, [x, 0.05, z]));
+  } else if (kind === 'bell') {
+    p.push(part(tube(0.2, 0.32, 0.4, 14), gold, [0, 0.42, 0]), part(tube(0.32, 0.45, 0.2, 14), gold, [0, 0.13, 0]), part(new THREE.SphereGeometry(0.2, 12, 8, 0, 7, 0, 1.6), gold, [0, 0.62, 0]), part(new THREE.TorusGeometry(0.08, 0.03, 6, 10), '#b98a2e', [0, 0.87, 0]), part(tube(0.335, 0.335, 0.05, 14), '#b98a2e', [0, 0.25, 0]));
+  } else if (kind === 'goose') {
+    p.push(part(tube(0.34, 0.4, 0.16, 10), '#7b6a58', [0, 0.08, 0]), part(new THREE.SphereGeometry(0.3, 10, 8), gold, [0, 0.42, 0.02], [0, 0, 0], [0.85, 0.8, 1.25]), part(tube(0.07, 0.11, 0.45, 8), gold, [0, 0.74, -0.26], [0.15, 0, 0]),
+      part(new THREE.SphereGeometry(0.11, 8, 7), gold, [0, 0.96, -0.3]), part(new THREE.ConeGeometry(0.05, 0.16, 6), '#e06a2c', [0, 0.95, -0.45], [-Math.PI / 2, 0, 0]), part(new THREE.ConeGeometry(0.13, 0.3, 6), gold, [0, 0.52, 0.42], [1.1, 0, 0]));
+  } else if (kind === 'tub') {
+    p.push(part(tube(0.42, 0.3, 0.45, 14), '#f4f1ea', [0, 0.38, 0], [0, 0, 0], [0.85, 1, 1.35]), part(new THREE.TorusGeometry(0.42, 0.045, 6, 16), '#ffffff', [0, 0.6, 0], [Math.PI / 2, 0, 0], [0.85, 1.35, 1]), part(tube(0.4, 0.4, 0.02, 14), '#8ec9d8', [0, 0.56, 0], [0, 0, 0], [0.85, 1, 1.35]),
+      part(new THREE.SphereGeometry(0.09, 8, 6), '#ffd23f', [0.08, 0.62, 0.1]), part(tube(0.03, 0.03, 0.2, 6), gold, [0, 0.68, 0.55]));
+    for (const x of [-0.2, 0.2]) for (const z of [-0.3, 0.3]) p.push(part(new THREE.SphereGeometry(0.07, 6, 5), gold, [x, 0.07, z]));
+  } else if (kind === 'oranges') {
+    p.push(part(box(0.74, 0.5, 0.66), wood, [0, 0.27, 0]));
+    for (const y of [0.1, 0.28, 0.46]) p.push(part(box(0.79, 0.09, 0.71), pale, [0, y, 0]));
+    for (let i = 0; i < 9; i++) p.push(part(new THREE.SphereGeometry(0.11, 7, 6), i % 2 ? '#f08a24' : '#f7a13a', [((i % 3) - 1) * 0.21, 0.57 + (i === 4 ? 0.06 : 0), (Math.floor(i / 3) - 1) * 0.19]));
+  } else if (kind === 'gramophone') {
+    p.push(part(box(0.56, 0.3, 0.56), wood, [0, 0.15, 0]), part(box(0.6, 0.05, 0.6), '#6f4526', [0, 0.32, 0]), part(tube(0.2, 0.2, 0.03, 14), dark, [0, 0.36, 0]), part(tube(0.03, 0.03, 0.35, 6), gold, [0, 0.5, 0.2]),
+      part(new THREE.ConeGeometry(0.3, 0.45, 10, 1, true), gold, [0, 0.76, 0.0], [1.0, 0, 0]));
+  } else {
+    p.push(part(tube(0.3, 0.27, 0.45, 12), wood, [0, 0.67, 0], [Math.PI, 0, 0]), part(tube(0.3, 0.27, 0.45, 12), wood, [0, 0.225, 0]), part(tube(0.31, 0.31, 0.05, 12), dark, [0, 0.36, 0]), part(tube(0.31, 0.31, 0.05, 12), dark, [0, 0.55, 0]), part(tube(0.25, 0.25, 0.02, 12), pale, [0, 0.9, 0]));
+  }
+  return solid(p);
+}
+
+export function makeWreck(): THREE.Object3D {
+  const g = new THREE.Group(), old = solid(hull(['#3b3530', '#453c35', '#544a41', '#6b5e50', '#4a4038'], '#5b4a3a'), false);
+  old.scale.setScalar(2.1); old.rotation.set(-0.5, 0.6, 0.42); old.position.y = -1.6;
+  g.add(old, solid([part(tube(0.12, 0.2, 9, 7), '#5b4a3a', [-1, 3.4, 0.5], [0.25, 0, 0.42]), part(tube(0.08, 0.08, 4, 6), '#5b4a3a', [-2.1, 5.4, 1], [1.2, 0.3, 0.2]), part(box(0.05, 1.5, 1.7), '#b9ab94', [-2.2, 5.0, 1.2], [0.2, 0, 0.5])], false));
+  return g;
+}
+
+export function makeHarbour(): THREE.Object3D {
+  const p: THREE.BufferGeometry[] = [], lit: THREE.BufferGeometry[] = [], { x, z: hz } = HARBOUR;
+  p.push(part(tube(21.5, 23.5, 5, 24), '#6b6460', [x, -0.4, hz]), part(tube(21.7, 21.7, 0.5, 24), '#8d857c', [x, 2.0, hz]), part(tube(14, 19, 2.2, 14), '#6f8f54', [x - 2, 3.2, hz - 4]), part(new THREE.SphereGeometry(8, 10, 7), '#5f7f49', [x - 6, 3, hz - 9], [0, 0, 0], [1.2, 0.7, 1]));
+  // houses round the quay, windows lit
+  [[-12, 11, 0.5, '#e9d9bd', '#b8483a'], [-5.5, 14.5, 0.15, '#c86f52', '#3f4f63'], [1.5, 15, -0.05, '#f0e6d0', '#a63f34'], [8.5, 13, -0.4, '#7fa3a8', '#7a3a30'], [-1, 5, 0.1, '#e0c08c', '#4d5f74']].forEach(([hx, dz, turn, wall, roof], i) => {
+    const X = x + (hx as number), Z = hz + (dz as number), t = turn as number, y0 = i === 4 ? 4 : 2.2, h = 3.2 + (i % 2) * 1.1, m = new THREE.Matrix4().makeRotationY(t).setPosition(X, y0, Z);
+    const put = (g: THREE.BufferGeometry) => { g.applyMatrix4(m); g.computeVertexNormals(); return g; };
+    p.push(put(part(box(4.4, h, 3.6), wall as string, [0, h / 2, 0])), put(part(new THREE.ConeGeometry(3.5, 2.1, 4), roof as string, [0, h + 1.05, 0], [0, Math.PI / 4, 0], [1.05, 1, 0.9])), put(part(box(0.5, 1.4, 0.5), '#7b6a5c', [1.2, h + 1.3, 0.4])), put(part(box(0.8, 1.6, 0.1), '#5b3a26', [-1.2, 0.8, 1.82])));
+    for (const wx of [0.1, 1.3]) lit.push(put(part(box(0.75, 0.85, 0.1), '#ffffff', [wx, h * 0.5, 1.82])));
+  });
+  // pier, with posts and a lamp
+  const L = PIER.z1 - PIER.z0 + 3, mz = (PIER.z0 + PIER.z1) / 2 - 1;
+  p.push(part(box(2.6, 0.22, L), '#94683f', [PIER.x, 1.5, mz]));
+  for (let i = 0; i < 9; i++) { p.push(part(box(2.62, 0.05, 0.14), '#7a5431', [PIER.x, 1.62, PIER.z0 + i * 2.5])); for (const s of [-1.15, 1.15]) p.push(part(tube(0.16, 0.18, 4.2, 7), '#5e4029', [PIER.x + s, 0.3, PIER.z0 + i * 2.5])); }
+  p.push(part(tube(0.07, 0.09, 3.2, 6), '#2b2f36', [PIER.x + 1, 3.2, PIER.z1 - 0.6])); lit.push(part(new THREE.SphereGeometry(0.22, 8, 6), '#ffffff', [PIER.x + 1, 4.9, PIER.z1 - 0.6]));
+  const g = new THREE.Group();
+  g.add(solid(p, false), new THREE.Mesh(mergeGeometries(lit), new THREE.MeshBasicMaterial({ color: '#ffd08a' })));
+  return g;
 }

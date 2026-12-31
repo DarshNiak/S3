@@ -1,17 +1,22 @@
 // The 3D view: scene, follow camera and a picture size that adapts to keep the frame rate up.
 import * as THREE from 'three';
 import type { Boat } from '../sim/boat';
+import { DECK, toWorld } from '../sim/deck';
+import type { Game, Post } from '../sim/game';
+import { Props } from './props';
 import { heightAt } from '../sim/waves';
 import { BUOYS } from '../sim/world';
 import type { Controls } from '../input';
-import { makeBoat, makeBuoys, makeLighthouse } from './models';
+import { makeBoat, makeBuoys, makeHarbour, makeLighthouse } from './models';
 import { floatOn, Sea } from './sea';
 import { HAZE, makeSky, SUN } from './sky';
 
 const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 
 /** Portrait sees a narrow slice, so the camera goes higher and further back, with a taller lens. */
-export function framing(w: number, h: number) {
+export function framing(w: number, h: number, post: Post = 'helm') {
+  if (post === 'walk') return h > w ? { dist: 10.5, pitch: 0.62, fov: 58, lift: 0 } : { dist: 8, pitch: 0.55, fov: 48, lift: 0.2 };
+  if (post === 'winch') return h > w ? { dist: 15.5, pitch: 0.86, fov: 58, lift: -1.2 } : { dist: 12, pitch: 0.8, fov: 48, lift: -0.3 };
   return h > w ? { dist: 19, pitch: 0.33, fov: 60, lift: 1.4 } : { dist: 15, pitch: 0.29, fov: 48, lift: 2.0 };
 }
 
@@ -25,7 +30,8 @@ export class View {
   private buoys = makeBuoys();
   private sun = new THREE.DirectionalLight('#ffd2a0', 2.6);
   private back = 0; private orbit = 0; private tilt = 0; private zoom = 1; private idle = 9;
-  private frame = framing(1, 1);
+  private frame = framing(1, 1); private size = { w: 1, h: 1 }; private post: Post = 'helm'; private focus = new THREE.Vector3();
+  readonly props: Props;
   private maxRatio = 1; private ratio = 1; private slow = 0; private fast = 0;
   /** smoothed frame time, ms */
   ms = 16;
@@ -40,12 +46,17 @@ export class View {
     this.sun.shadow.mapSize.set(1024, 1024);
     const s = this.sun.shadow.camera; s.left = s.bottom = -7; s.right = s.top = 7; s.near = 5; s.far = 60;
     this.sun.shadow.normalBias = 0.05;
-    this.scene.add(this.sky, this.sea.group, this.boat.group, makeLighthouse(), ...this.buoys, this.sun, this.sun.target, new THREE.HemisphereLight('#b9cdec', '#5b5148', 1.9));
+    this.scene.add(this.sky, this.sea.group, this.boat.group, makeHarbour(), makeLighthouse(), ...this.buoys, this.sun, this.sun.target, new THREE.HemisphereLight('#b9cdec', '#5b5148', 1.9));
+    this.props = new Props(this.scene, this.boat.group);
     const fill = new THREE.DirectionalLight('#a9c4ea', 0.9); fill.position.set(0.5, 0.7, -1); this.scene.add(fill);
   }
 
+  /** Which way the camera looks, seen from above: the sticks and the arrow follow it. */
+  get facing() { return this.back + this.orbit; }
+  get turned() { return this.orbit; }
+
   resize(w: number, h: number) {
-    this.frame = framing(w, h);
+    this.size = { w, h }; this.frame = framing(w, h, this.post);
     this.camera.aspect = w / h; this.camera.fov = this.frame.fov;
     this.camera.updateProjectionMatrix();
     this.maxRatio = Math.min(devicePixelRatio || 1, 2);
@@ -67,14 +78,15 @@ export class View {
     if (Math.abs(r - this.ratio) > 0.01) { this.ratio = r; this.renderer.setPixelRatio(r); }
   }
 
-  draw(b: Boat, t: number, dt: number, c: Controls) {
+  draw(game: Game, b: Boat, hook: { x: number; z: number }, t: number, dt: number, c: Controls) {
+    if (game.post !== this.post) { this.post = game.post; this.zoom = 1; if (this.post === 'winch') this.idle = 9; }
     this.adapt(dt * 1000);
     // look around with a drag; the camera swings back behind the boat once you sail on
     if (c.drag.x || c.drag.y || c.looking) this.idle = 0; else this.idle += dt;
     this.orbit -= c.drag.x * 0.006; this.tilt = clamp(this.tilt + c.drag.y * 0.004, -0.32, 0.7);
     this.zoom = clamp(this.zoom * c.zoom, 0.6, 2.2);
     c.drag.x = c.drag.y = 0; c.zoom = 1;
-    if (this.idle > 2 && Math.abs(b.u) > 1.5) {
+    if (this.idle > 2 && (this.post === 'winch' || (this.post === 'helm' && Math.abs(b.u) > 1.5))) {
       const k = 1 - Math.exp(-dt * 1.6);
       this.orbit = Math.atan2(Math.sin(this.orbit), Math.cos(this.orbit)) * (1 - k); this.tilt *= 1 - k;
     }
@@ -85,15 +97,23 @@ export class View {
     this.boat.flag.rotation.y = Math.sin(t * 7) * 0.22 + 0.15;
     this.boat.lamp.scale.setScalar(2.1 + Math.sin(t * 3.1) * 0.12);
     this.buoys.forEach((o, i) => floatOn(o, BUOYS[i].x, BUOYS[i].z, t, 1.6));
-    this.sea.update(b, t, dt);
+    this.sea.update(b, t, dt); this.props.update(game, b, hook, dt);
     this.sun.target.position.set(b.x, b.y + 1, b.z); this.sun.position.copy(this.sun.target.position).addScaledVector(SUN, 30);
 
-    const f = this.frame, a = this.back + this.orbit, p = f.pitch + this.tilt, d = f.dist * this.zoom * (1 + 0.1 * clamp(b.u / 11, 0, 1));
+    // glide between the views of the wheel, the deck and the crane
+    const to = framing(this.size.w, this.size.h, this.post), f = this.frame, k = 1 - Math.exp(-dt * 4);
+    for (const n of ['dist', 'pitch', 'fov', 'lift'] as const) f[n] += (to[n] - f[n]) * k;
+    if (Math.abs(this.camera.fov - f.fov) > 0.01) { this.camera.fov = f.fov; this.camera.updateProjectionMatrix(); }
+    const s = game.sailor, cr = game.crane;
+    const at = this.post === 'walk' ? toWorld(b, s.x, DECK + 0.8, s.z) : this.post === 'winch' ? toWorld(b, cr.x * 0.55, DECK + 0.6, -1.7 + (cr.z + 1.7) * 0.5) : { x: b.x, y: b.y * 0.5, z: b.z };
+    // the point looked at is kept relative to the boat, so gliding never lags behind a moving boat
+    this.focus.x += (at.x - b.x - this.focus.x) * k; this.focus.y += (at.y - this.focus.y) * k; this.focus.z += (at.z - b.z - this.focus.z) * k;
+    const fx = b.x + this.focus.x, fy = this.focus.y, fz = b.z + this.focus.z, a = this.back + this.orbit, p = f.pitch + this.tilt, d = f.dist * this.zoom * (1 + 0.1 * clamp(b.u / 11, 0, 1));
     const cam = this.camera;
-    cam.position.set(b.x - Math.sin(a) * Math.cos(p) * d, 1.6 + Math.sin(p) * d, b.z - Math.cos(a) * Math.cos(p) * d);
+    cam.position.set(fx - Math.sin(a) * Math.cos(p) * d, 1.6 + fy * 0.5 + Math.sin(p) * d, fz - Math.cos(a) * Math.cos(p) * d);
     cam.position.y = Math.max(cam.position.y, heightAt(cam.position.x, cam.position.z, t) + 1.2);
     // half the swell only: following every wave would make people seasick
-    cam.lookAt(b.x, b.y * 0.5 + f.lift, b.z);
+    cam.lookAt(fx, fy + f.lift, fz);
     this.renderer.render(this.scene, cam);
   }
 }

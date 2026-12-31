@@ -5,6 +5,7 @@ import type { Boat } from './sim/boat';
 export class Sound {
   private ctx: AudioContext | null = null;
   private out!: GainNode; private engine!: OscillatorNode; private engine2!: OscillatorNode; private engineGain!: GainNode; private tone!: BiquadFilterNode; private rush!: GainNode;
+  private buf: AudioBuffer | null = null;
   muted = false;
   constructor() { try { this.muted = localStorage.getItem(`${STORE}.muted`) === '1'; } catch { /* private mode */ } }
 
@@ -19,6 +20,7 @@ export class Sound {
     let last = 0;
     for (let i = 0; i < d.length; i++) { last = last * 0.97 + (Math.random() * 2 - 1) * 0.03; d[i] = last * 6; }
     for (let i = 0; i < 4000; i++) d[i] = d[i] * (i / 4000) + d[d.length - 4000 + i] * (1 - i / 4000); // hide the loop
+    this.buf = buf;
     const noise = (freq: number, gain: number) => {
       const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
       s.buffer = buf; s.loop = true; s.loopEnd = 4 - 4000 / c.sampleRate; f.type = 'lowpass'; f.frequency.value = freq; g.gain.value = gain;
@@ -59,6 +61,30 @@ export class Sound {
     for (const hz of [116.5, 146.8, 175]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(hz * 0.97, t); o.frequency.linearRampToValueAtTime(hz, t + 0.1); o.connect(f); o.start(t); o.stop(t + 1.55); }
   }
 
+  private note(hz: number, at: number, len: number, gain: number, type: OscillatorType = 'triangle') {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime + at, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.value = hz; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.012); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + len + 0.02);
+  }
+  /** Good things chime, higher with each one in a row. */
+  chime(step = 0) { const n = [392, 440, 523.3, 587.3, 659.3, 784][Math.min(5, step)]; this.note(n, 0, 0.5, 0.2); this.note(n * 1.5, 0.08, 0.6, 0.16); this.note(n * 2, 0.16, 0.9, 0.12); }
+  fanfare() { [523.3, 659.3, 784, 1046.5].forEach((n, i) => { this.note(n, i * 0.13, i === 3 ? 1.6 : 0.4, 0.22); this.note(n / 2, i * 0.13, i === 3 ? 1.6 : 0.4, 0.12, 'sine'); }); }
+  coin() { this.note(988, 0, 0.12, 0.14, 'square'); this.note(1319, 0.07, 0.35, 0.12, 'square'); }
+  splash(force: number) {
+    const c = this.ctx; if (!c || !this.buf) return;
+    const t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.buf; s.playbackRate.value = 2.2; f.type = 'bandpass'; f.frequency.setValueAtTime(1900, t); f.frequency.exponentialRampToValueAtTime(420, t + 0.5); f.Q.value = 0.5;
+    g.gain.setValueAtTime(Math.min(2.2, 0.7 + force * 0.6), t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+    s.connect(f).connect(g).connect(this.out); s.start(t, Math.random() * 2, 0.8);
+  }
+  private clank = 0;
+  /** The winch's ratchet while the rope runs; slower under a heavy load. */
+  winch(running: boolean, heavy: number, dt: number) {
+    if (!running) { this.clank = 0; return; }
+    this.clank -= dt;
+    if (this.clank <= 0) { this.clank = 0.07 + heavy * 0.035; this.note(210 - heavy * 30, 0, 0.05, 0.1, 'square'); }
+  }
   /** A spoke of the wheel clicking past. */
   tick() {
     const c = this.ctx; if (!c || c.state !== 'running') return;
