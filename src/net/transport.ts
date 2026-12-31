@@ -48,25 +48,27 @@ const ICE: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: '
 
 /** Watches the attempts at a direct link, to be able to say which step is stuck. */
 function watchLinks() {
-  const mine = new Set<string>(), theirs = new Set<string>(); let since = 0, state = '', linked = false;
+  const mine = new Set<string>(), theirs = new Set<string>(); let since = 0, state = '', linked = false, tries = 0;
   // L: an address on the local network, hidden behind a name (l: a plain one) · P: the public address · R: a relay
   const note = (to: Set<string>, text = '') => { for (const m of text.matchAll(/candidate:\S+ \d \w+ \d+ (\S+) \d+ typ (\w+)/g)) to.add(m[2] === 'host' ? (m[1].endsWith('.local') ? 'L' : 'l') : m[2] === 'relay' ? 'R' : 'P'); };
   class Watched extends RTCPeerConnection {
+    private counted = false;
     constructor(c?: RTCConfiguration) {
       super(c);
       this.addEventListener('icecandidate', e => note(mine, e.candidate?.candidate));
-      this.addEventListener('signalingstatechange', () => { if (this.remoteDescription) { since ||= Date.now(); note(theirs, this.remoteDescription.sdp); } });
-      const say = () => { if (this.remoteDescription) state = `${this.iceConnectionState}/${this.connectionState}`; };
+      this.addEventListener('signalingstatechange', () => { if (this.remoteDescription && this.signalingState !== 'closed') { since ||= Date.now(); if (!this.counted) { this.counted = true; tries++; } note(theirs, this.remoteDescription.sdp); } });
+      const say = () => { if (!this.remoteDescription) return; state = `${this.iceConnectionState}/${this.connectionState}`; if (this.connectionState === 'failed') watch.failed(); };
       this.addEventListener('iceconnectionstatechange', say); this.addEventListener('connectionstatechange', say);
     }
     override addIceCandidate(c?: RTCIceCandidateInit | null) { note(theirs, c?.candidate); return super.addIceCandidate(c); }
   }
   const list = (s: Set<string>) => [...s].sort().join('') || '-';
-  return {
-    Watched, linked(on: boolean) { linked = on; since = on ? 0 : since; },
+  const watch = {
+    Watched, failed: () => {}, linked(on: boolean) { linked = on; since = on ? 0 : since; },
     get found() { return linked || since > 0; }, get blocked() { return !linked && since > 0 && Date.now() - since > 14000; },
-    get detail() { return `${list(mine)}:${list(theirs)} ${state || 'waiting'}${linked ? ' linked' : ''}`; },
+    get detail() { return `${list(mine)}:${list(theirs)} ${state || 'waiting'}${linked ? ' linked' : ''} · try ${tries}`; },
   };
+  return watch;
 }
 
 /** Public servers come and go, and the library's own choice is only five of them, picked by the game's name. One that works on
@@ -80,20 +82,37 @@ export async function openRoom(code: string): Promise<Transport> {
   // for tests on one machine: a relay on this computer only
   const own = new URLSearchParams(location.search).get('relay'), urls = own && /^ws:\/\/localhost:\d+$/.test(own) ? [own, 'ws://localhost:1'] : undefined; // and one that is always down
   const watch = watchLinks(), here = new Set<string>();
-  const room = joinRoom({ appId: APP_ID, password: code, identity: 'none', rtcConfig: { iceServers: urls ? [] : ICE }, rtcPolyfill: watch.Watched, relayConfig: { urls: urls ?? RELAYS, warnOnRelayFailure: false } }, `hl-${code}`);
-  room.onError(e => console.warn('crew link:', e.code, e.message));
-  const wire = room.makeAction<string>('m');
   // keep what arrives until the session has its handlers in place
   let early: (() => void)[] | null = [];
   const pass = (f: () => void) => { if (early) early.push(f); else f(); };
-  wire.onMessage((d, c) => { let m: unknown; try { m = JSON.parse(d); } catch { return; } pass(() => t.onMessage(m, c.peerId)); });
-  room.onPeerJoin(c => { here.add(c.peerId); watch.linked(true); pass(() => t.onJoin(c.peerId)); }); room.onPeerLeave(c => { here.delete(c.peerId); watch.linked(here.size > 0); pass(() => t.onLeave(c.peerId)); });
+  const enter = () => {
+    const room = joinRoom({ appId: APP_ID, password: code, identity: 'none', rtcConfig: { iceServers: urls ? [] : ICE }, rtcPolyfill: watch.Watched, relayConfig: { urls: urls ?? RELAYS, warnOnRelayFailure: false } }, `hl-${code}`);
+    room.onError(e => { console.warn('crew link:', e.code, e.message); if (e.code === 'peer-connect-failed') again(); });
+    const wire = room.makeAction<string>('m');
+    wire.onMessage((d, c) => { let m: unknown; try { m = JSON.parse(d); } catch { return; } pass(() => t.onMessage(m, c.peerId)); });
+    room.onPeerJoin(c => { here.add(c.peerId); watch.linked(true); pass(() => t.onJoin(c.peerId)); });
+    room.onPeerLeave(c => { here.delete(c.peerId); watch.linked(here.size > 0); pass(() => t.onLeave(c.peerId)); });
+    return { room, wire };
+  };
+  // The library tries a link once and then stays quiet for a minute. So while nobody is linked, come in afresh after a failed try,
+  // and after the page was in the background (sending the invitation from another app stops everything on a phone).
+  let now = enter(), gone = false, timer = 0, hiddenAt = 0;
+  const again = (wait = 500 + Math.random() * 1500) => {
+    if (gone || timer || here.size) return;
+    timer = window.setTimeout(async () => {
+      if (!gone && !here.size) { await now.room.leave().catch(() => {}); if (!gone) now = enter(); }
+      timer = 0;
+    }, wait);
+  };
+  watch.failed = () => again();
+  const seen = () => { if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 2000) again(200); };
+  document.addEventListener('visibilitychange', seen);
   // a send can fail while a link is just opening or busy: try again a few times
-  const post = (d: string, to: string | undefined, n = 0) => { void wire.send(d, to ? { target: to } : undefined).catch(() => { if (n < 4 && (!to || here.has(to))) setTimeout(() => post(d, to, n + 1), 200 * (n + 1)); }); };
+  const post = (d: string, to: string | undefined, n = 0) => { void now.wire.send(d, to ? { target: to } : undefined).catch(() => { if (!gone && n < 4 && (!to || here.has(to))) setTimeout(() => post(d, to, n + 1), 200 * (n + 1)); }); };
   const t: Transport = {
-    selfId: (await room.getSelf()).peerId, onMessage: () => {}, onJoin: () => {}, onLeave: () => {},
+    selfId: (await now.room.getSelf()).peerId, onMessage: () => {}, onJoin: () => {}, onLeave: () => {},
     send(msg, to) { post(JSON.stringify(msg), to); },
-    leave() { void room.leave(); },
+    leave() { gone = true; clearTimeout(timer); document.removeEventListener('visibilitychange', seen); void now.room.leave(); },
     link() { const all = Object.values(getRelaySockets()); return { open: all.filter(s => s?.readyState === 1).length, all: (urls ?? RELAYS).length, found: watch.found, blocked: watch.blocked, detail: watch.detail }; },
   };
   setTimeout(() => { const all = early!; early = null; for (const f of all) f(); }, 0);
