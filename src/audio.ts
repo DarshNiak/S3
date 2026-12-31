@@ -70,6 +70,8 @@ export class Sound {
   /** Good things chime, higher with each one in a row. */
   chime(step = 0) { const n = [392, 440, 523.3, 587.3, 659.3, 784][Math.min(5, step)]; this.note(n, 0, 0.5, 0.2); this.note(n * 1.5, 0.08, 0.6, 0.16); this.note(n * 2, 0.16, 0.9, 0.12); }
   fanfare() { [523.3, 659.3, 784, 1046.5].forEach((n, i) => { this.note(n, i * 0.13, i === 3 ? 1.6 : 0.4, 0.22); this.note(n / 2, i * 0.13, i === 3 ? 1.6 : 0.4, 0.12, 'sine'); }); }
+  shovel() { this.bump(0.8); this.note(150, 0.05, 0.12, 0.1, 'sawtooth'); }
+  pip(up = true) { this.note(up ? 740 : 587, 0, 0.12, 0.14); this.note(up ? 988 : 440, 0.08, 0.22, 0.12); }
   coin() { this.note(988, 0, 0.12, 0.14, 'square'); this.note(1319, 0.07, 0.35, 0.12, 'square'); }
   splash(force: number) {
     const c = this.ctx; if (!c || !this.buf) return;

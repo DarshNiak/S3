@@ -3,9 +3,16 @@
 A 3D co-op sailing game for one to four friends, in the browser. Take short jobs on a small salvage boat and bring the
 lighthouses back to life. The full design is in [`PRD.md`](PRD.md).
 
-**Status: milestone M1 (boat toy).** One full salvage job: sail to a wreck, walk to the crane, lift three odd things out of
-the water, bring them home without losing them, and get paid. The place and the cargo change every time. `?job=3` in the
-address repeats one job. Heavy cargo leans the boat, slides in hard turns and can go over the side.
+**Status: milestone M2 (together).** One full salvage job, alone or with up to three friends: sail to a wreck, lift three odd
+things out of the water, bring them home without losing them, and get paid. Tap the people button to start a crew, then share
+the code or the link; friends land on deck even in the middle of a job. `?job=3` in the address repeats one job.
+
+- **Wheel** steers. **Crane** (behind the wheelhouse) lifts. **Engine** (right side of the wheelhouse): stoke for up to a
+  quarter more speed, but too much coal blows off steam. **Searchlight** (at the bow) finds bottles worth 20 coins each.
+- Tap the sea to point at something. The smile button (or keys 1 to 4) sends a feeling.
+- One device is the host and decides what happens; if it leaves or its screen locks, another takes over and the trip goes on.
+- Devices talk directly (WebRTC). Public Nostr relays only introduce them. There is no paid relay, so a very strict network may
+  not connect.
 
 ## Controls
 | | Phone (portrait or landscape) | Laptop |
@@ -26,7 +33,7 @@ npm test         # sea, boat and controls
 npm run build    # type check and build into dist/
 npm run e2e      # plays the build in Chromium as a phone and a laptop (needs Playwright)
 ```
-`src/sim` holds the rules (no graphics; `game.ts` is the whole game state and its one step), `src/render` the 3D view, `src/ui` the screen layout, `src/audio.ts` the sound.
+`src/net` holds the crew link (`session.ts` is the host/guest logic, tested on a simulated slow link). `src/sim` holds the rules (no graphics; `game.ts` is the whole game state and its one step), `src/render` the 3D view, `src/ui` the screen layout, `src/audio.ts` the sound.
 
 ## Deployment
 A push runs `.github/workflows/deploy.yml`: it tests, builds and publishes `dist` to the `gh-pages` branch.

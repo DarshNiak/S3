@@ -2,22 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { newBoat, STEP } from '../src/sim/boat';
 import { GOODS } from '../src/sim/cargo';
 import { DECK, halfWidth, keepOnDeck, overDeck, toBoat, toWorld, WINCH_SPOT } from '../src/sim/deck';
-import { act, action, guide, leaveWinch, nearestSunk, newGame, newJob, pay, startJob, stepGame, type Game } from '../src/sim/game';
+import { act, action, gain, guide, leave, nearestSunk, newGame, newJob, newSailor, pay, sailor, startJob, stepGame as step, type Game } from '../src/sim/game';
 import { HARBOUR, LIGHTHOUSE, QUAY } from '../src/sim/world';
 
 const still = { x: 0, y: 0 }, idle = { throttle: 0, steer: 0 };
+const stepGame = (g: Game, steer = idle, move = still) => step(g, { me: { steer, move } });
+const post = (g: Game) => g.crew[0].post, leaveWinch = (g: Game) => { if (post(g) === 'winch') leave(g, g.crew[0]); };
 const run = (g: Game, s: number, steer = idle, move = still) => { for (let i = 0; i < s / STEP; i++) stepGame(g, steer, move); };
 const unit = (x: number, y: number) => { const l = Math.max(0.6, Math.hypot(x, y)); return { x: x / l, y: y / l }; };
 
 /** A robot that plays by the same controls as a person. */
 function toWinch(g: Game) {
-  if (g.post === 'helm') act(g);
-  for (let i = 0; i < 600 && g.post === 'walk'; i++) {
+  if (post(g) === 'helm') act(g);
+  for (let i = 0; i < 600 && post(g) === 'walk'; i++) {
     if (action(g) === 'crane') { act(g); break; }
-    const round = g.sailor.z > -1.0 && g.sailor.x < 0.7 ? { x: 0.9, z: -0.7 } : WINCH_SPOT;
-    stepGame(g, idle, unit(-(round.x - g.sailor.x), round.z - g.sailor.z));
+    const round = g.crew[0].z > -1.0 && g.crew[0].x < 0.7 ? { x: 0.9, z: -0.7 } : WINCH_SPOT;
+    stepGame(g, idle, unit(-(round.x - g.crew[0].x), round.z - g.crew[0].z));
   }
-  expect(g.post).toBe('winch');
+  expect(post(g)).toBe('winch');
 }
 function hookTo(g: Game, spot: () => { x: number; z: number }) {
   for (let i = 0; i < 1200; i++) {
@@ -50,7 +52,7 @@ describe('deck', () => {
     const g = newGame(); act(g);
     for (let i = 0; i < 20000; i++) {
       stepGame(g, idle, { x: Math.sin(i / 90), y: Math.cos(i / 211) });
-      expect(Math.abs(g.sailor.x)).toBeLessThan(halfWidth(g.sailor.z)); expect(overDeck(g.sailor.x, g.sailor.z)).toBe(true);
+      expect(Math.abs(g.crew[0].x)).toBeLessThan(halfWidth(g.crew[0].z)); expect(overDeck(g.crew[0].x, g.crew[0].z)).toBe(true);
     }
   });
   it('lets you walk all the way to the bow', () => { const p = { x: 1.25, z: -1 }; while (p.z < 2.6) { p.z += 0.02; const z = p.z; keepOnDeck(p, 0.24); expect(p.z).toBeCloseTo(z); } });
@@ -66,7 +68,7 @@ describe('salvage job', () => {
   for (const seed of [1, 2, 3, 4, 5, 6]) it(`can be played from start to pay (job ${seed})`, () => {
     const g = newGame(); startJob(g, seed);
     const drops = [{ x: -0.75, z: -2.9 }, { x: 0.75, z: -2.9 }, { x: -0.9, z: -1.6 }];
-    for (let n = 0; n < 3; n++) { beside(g, n, seed); if (g.post !== 'winch') toWinch(g); lift(g, drops[n]); }
+    for (let n = 0; n < 3; n++) { beside(g, n, seed); if (post(g) !== 'winch') toWinch(g); lift(g, drops[n]); }
     leaveWinch(g); expect(guide(g).text).toMatch(/wheel/);
     home(g); run(g, 4);
     expect(g.job!.done).toBe(true); expect(g.events.some(e => e.is === 'done')).toBe(true);
@@ -100,4 +102,35 @@ describe('weight', () => {
     }
     expect(DECK).toBeGreaterThan(0);
   });
+});
+
+describe('crew', () => {
+  const pair = () => { const g = newGame(); g.crew.push(newSailor('b', 'Bo', 1)); startJob(g, 1); g.boat.z = 60; return g; };
+  const at = (g: Game, id: string, x: number, z: number) => Object.assign(sailor(g, id)!, { x, z });
+  it('gives each station to one player only, even when both press at once', () => {
+    const g = pair(); at(g, 'b', 0, -0.5); expect(action(g, 'b')).toBe(null);
+    act(g, 'me'); expect(action(g, 'b')).toBe('steer');
+    step(g, { me: { steer: idle, move: still, press: 'steer' }, b: { steer: idle, move: still, press: 'steer' } });
+    expect(g.crew.map(s => s.post)).toEqual(['helm', 'walk']);
+  });
+  it('lets one steer while the other works the crane, and holds still when the wheel is let go', () => {
+    const g = pair(); at(g, 'b', 0.85, -1.5); act(g, 'b'); expect(sailor(g, 'b')!.post).toBe('winch');
+    const go = (throttle: number, s: number) => { for (let i = 0; i < s * 60; i++) step(g, { me: { steer: { throttle, steer: 0 }, move: still }, b: { steer: idle, move: { x: 1, y: 0 } } }); };
+    go(1, 5); expect(g.boat.u).toBeGreaterThan(5); expect(g.crane.x).toBeLessThan(-1);
+    go(0, 3); expect(g.boat.u).toBeLessThan(0.6);
+  });
+  it('a stoked engine sails faster; too much coal blows off steam', () => {
+    const trip = (when: (i: number) => boolean) => { const g = pair(); g.boat.x = -300; g.boat.z = -600; at(g, 'b', -1.2, 0.35); act(g, 'b'); for (let i = 0; i < 1200; i++) step(g, { me: { steer: { throttle: 1, steer: 0 }, move: still }, b: { steer: idle, move: still, press: when(i) ? 'stoke' : undefined } }); return g; };
+    const plain = trip(() => false), good = trip(i => i % 190 === 0 || (i < 200 && i % 40 === 0)), wild = trip(i => i % 30 === 0);
+    expect(good.boat.u).toBeGreaterThan(plain.boat.u * 1.12); expect(good.events.some(e => e.is === 'steam')).toBe(false);
+    expect(wild.events.some(e => e.is === 'steam')).toBe(true); expect(gain(good)).toBeGreaterThan(1);
+  });
+  it('the light finds bottles and sailing over them pays', () => {
+    const g = pair(), q = g.job!.bottles[0]; Object.assign(g.boat, { x: q.x, z: q.z - 30 });
+    at(g, 'b', 0, 2.4); act(g, 'b'); expect(sailor(g, 'b')!.post).toBe('lamp');
+    for (let i = 0; i < 60; i++) step(g, { b: { steer: idle, move: { x: 0, y: g.lamp.z < 30 ? 0.3 : 0 } } });
+    expect(q.at).toBe('found'); const was = pay(g.job!); Object.assign(g.boat, { x: q.x, z: q.z }); step(g, {});
+    expect(q.at).toBe('taken'); expect(pay(g.job!)).toBe(was + 20);
+  });
+  it('puts bottles in open water on every job', () => { for (let i = 0; i < 60; i++) { const j = newJob(i); expect(j.bottles.length).toBeGreaterThan(1); for (const b of j.bottles) expect(Math.hypot(b.x - j.wreck.x, b.z - j.wreck.z)).toBeGreaterThan(8); } });
 });

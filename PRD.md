@@ -184,7 +184,7 @@ The Must rows make up the first public release: one region, four lighthouses and
 | R7 | Saves | Closing the tab at any moment loses at most 30 seconds of play | Must |
 | R8 | Career | XP, ranks, skills and finds follow the player into any crew | Must |
 | R9 | Healthy limits | Every limit in Reward design is in place and covered by a test | Must |
-| R10 | Host handover | When the host leaves, play resumes on another device within 10 seconds | Should |
+| R10 | Host handover | When the host leaves, play resumes on another device within 10 seconds (built early, in M2) | Should |
 | R11 | Cloud save | A player signs in on a second device and finds the same career and crew | Should |
 | R12 | Comfort settings | Text size, reduced motion, colour-blind palettes, one-handed mode, separate volume sliders | Should |
 | R13 | Rescue, storm runs and six regions | All 24 lighthouses can be relit in one crew’s world | Should |
@@ -209,7 +209,7 @@ flowchart TB
 
 ### Key decisions
 
-- **The host decides, others predict.** Rooftop Acres runs the same simulation in lockstep on every device. Waves and swinging cargo are hard to keep identical that way, so here the host sends the result.
+- **The host decides, others predict.** Rooftop Acres runs the same simulation in lockstep on every device. Waves and swinging cargo are hard to keep identical that way, so here the host sends the result ten times a second. Every device runs the same rules a moment ahead with its own buttons, so steering and walking feel instant.
 - **One host per crew at a time.** The host holds a short lease in Firestore, so two friends cannot save conflicting versions of the world.
 - **Offline play is for solo worlds.** A shared world needs a connection to open.
 - **No downloaded art or sound.** Models are built in code and sound is synthesised, as in Rooftop Acres.
@@ -251,10 +251,10 @@ Each milestone ends in a build on GitHub Pages that friends can open and play. T
 | --- | --- | --- |
 | M0 Live page | Project setup, deploy workflow, an empty sea with one boat | The boat can be steered from the live page on a phone in portrait and on a laptop |
 | M1 Boat toy | Waves, walking on deck, helm, winch, one salvage job | A tester plays the job again without being asked |
-| M2 Together | Join codes, up to four players, stations, pings | Two friends on different networks finish the job and want another |
+| M2 Together | Join codes, up to four players, stations, pings, host handover | Two friends on different networks finish the job and want another |
 | M3 First hour | Job board, courier and repair jobs, pay, finds, first two ranks, saves | 7 of 8 testers finish a job within 5 minutes |
 | M4 First region | Four lighthouses, salvage and relight jobs, ranks up to Skipper, skills, harbour repairs, healthy limits | Every Must requirement passes |
-| M5 Anywhere | Sign-in, cloud saves, host handover, comfort settings | A career moves between two devices with nothing lost |
+| M5 Anywhere | Sign-in, cloud saves, comfort settings | A career moves between two devices with nothing lost |
 | M6 Full sea | Six regions, rescue and storm runs, all eight ranks, uncharted waters | The four-week playtest meets its targets |
 
 ## Risks

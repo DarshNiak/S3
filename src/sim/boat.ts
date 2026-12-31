@@ -26,15 +26,15 @@ export function newBoat(x = 0, z = 0, heading = 0): Boat {
   return { x, z, heading, u: 0, v: 0, yaw: 0, power: 0, y: heightAt(x, z, 0), vy: 0, pitch: 0, vpitch: 0, roll: 0, vroll: 0 };
 }
 
-/** One step of STEP seconds at sea time t. Returns how hard the boat hit something (m/s; 0 = nothing). */
-export function stepBoat(b: Boat, input: Input, t: number, rocks: Rock[] = ROCKS, trim: Trim = EMPTY): number {
+/** One step of STEP seconds at sea time t; `gain` is how well the engine is stoked (1 = plain). Returns how hard the boat hit something (m/s; 0 = nothing). */
+export function stepBoat(b: Boat, input: Input, t: number, rocks: Rock[] = ROCKS, trim: Trim = EMPTY, gain = 1): number {
   const dt = STEP;
   const throttle = clamp(input.throttle, -1, 1), steer = clamp(input.steer, -1, 1);
   b.power += (throttle - b.power) * (1 - Math.exp(-dt * 3));
 
   // engine against drag: full power settles at TOP_SPEED
   // (pulling back brakes hard while still moving ahead, then goes astern gently)
-  const push = (b.power < 0 && b.u < 0.5 ? REVERSE : 1) * b.power * ACCEL;
+  const push = (b.power < 0 && b.u < 0.5 ? REVERSE : 1) * b.power * ACCEL * gain;
   b.u += (push - ACCEL * (0.35 * b.u / TOP_SPEED + 0.65 * b.u * Math.abs(b.u) / (TOP_SPEED * TOP_SPEED))) * dt;
 
   // the rudder bites on moving water, plus the propeller's wash when setting off

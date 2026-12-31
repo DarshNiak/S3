@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Kind } from '../sim/cargo';
-import { CRANE, DECK, RIBS } from '../sim/deck';
+import { CRANE, DECK, LAMP, RIBS } from '../sim/deck';
 import { TIP } from '../sim/game';
 import { BUOYS, HARBOUR, LIGHTHOUSE, PIER } from '../sim/world';
 
@@ -87,10 +87,16 @@ export function makeBoat(): BoatModel {
   // tyres, lifebuoys, a coil of rope and an anchor
   for (const s of [-1, 1]) {
     for (const z of [-2.4, -0.7, 1.0]) p.push(part(new THREE.TorusGeometry(0.26, 0.11, 7, 12), '#23262b', [s * 1.72, 0.5, z], [0, Math.PI / 2, 0]));
-    p.push(part(new THREE.TorusGeometry(0.23, 0.07, 7, 12), '#f0643c', [s * 0.92, DECK + 0.55, 0.45], [0, Math.PI / 2, 0]));
+    if (s > 0) p.push(part(new THREE.TorusGeometry(0.23, 0.07, 7, 12), '#f0643c', [s * 0.92, DECK + 0.55, 0.45], [0, Math.PI / 2, 0]));
   }
+  // the firebox, a heap of coal, and the searchlight's post
   p.push(
-    part(new THREE.TorusGeometry(0.2, 0.07, 6, 12), '#d9c08c', [0.45, DECK + 0.08, 2.35], [Math.PI / 2, 0, 0]), part(new THREE.TorusGeometry(0.17, 0.06, 6, 12), '#cdb27c', [0.45, DECK + 0.18, 2.35], [Math.PI / 2, 0, 0]),
+    part(box(0.12, 0.78, 0.86), '#4a4f57', [-0.92, DECK + 0.42, 0.35]), part(box(0.05, 0.1, 0.95), '#e0a13a', [-0.96, DECK + 0.84, 0.35]), part(box(0.05, 0.06, 0.6), '#2b2f36', [-0.99, DECK + 0.15, 0.35]),
+    ...[[0, 0], [0.16, 0.08], [-0.13, 0.12], [0.05, -0.16], [0.02, 0.05]].map(([x, z], i) => part(new THREE.DodecahedronGeometry(0.13), i % 2 ? '#24262b' : '#30333a', [-1.12 + x * 0.6, DECK + 0.07 + (i === 4 ? 0.12 : 0), 1.15 + z])),
+    part(tube(0.05, 0.07, 1.0, 7), steel, [LAMP.x, DECK + 0.5, LAMP.z]),
+  );
+  p.push(
+    part(new THREE.TorusGeometry(0.2, 0.07, 6, 12), '#d9c08c', [0.78, DECK + 0.08, 2.1], [Math.PI / 2, 0, 0]), part(new THREE.TorusGeometry(0.17, 0.06, 6, 12), '#cdb27c', [0.78, DECK + 0.18, 2.1], [Math.PI / 2, 0, 0]),
     part(tube(0.12, 0.12, 0.34, 8), steel, [0, DECK + 0.3, 3.0]), part(box(0.6, 0.1, 0.1), steel, [0, DECK + 0.46, 3.0]),
   );
   const group = new THREE.Group();
@@ -270,4 +276,16 @@ export function makeHarbour(): THREE.Object3D {
   const g = new THREE.Group();
   g.add(solid(p, false), new THREE.Mesh(mergeGeometries(lit), new THREE.MeshBasicMaterial({ color: '#ffd08a' })));
   return g;
+}
+
+export const COATS = ['#f2b632', '#e8694c', '#4fa3c7', '#7fb069'];
+/** The searchlight's head: turn it with rotation. Its glass faces +z. */
+export function makeSearchlight() {
+  const g = new THREE.Group(), glass = new THREE.Mesh(new THREE.CircleGeometry(0.19, 16), new THREE.MeshBasicMaterial({ color: '#59616a' }));
+  glass.position.z = 0.205; g.add(solid([part(tube(0.22, 0.17, 0.4, 12), '#e6a93c', [0, 0, 0], [Math.PI / 2, 0, 0]), part(tube(0.235, 0.235, 0.05, 14), '#2b2f36', [0, 0, 0.18], [Math.PI / 2, 0, 0]), part(box(0.05, 0.3, 0.05), '#2b2f36', [0, -0.25, 0])]), glass);
+  g.position.set(LAMP.x, LAMP.y, LAMP.z); return { head: g, glass };
+}
+export function makeBottle() {
+  const green = '#4fae7b';
+  return solid([part(tube(0.2, 0.2, 0.5, 10), green, [0, 0, 0]), part(tube(0.075, 0.2, 0.2, 10), green, [0, 0.35, 0]), part(tube(0.075, 0.075, 0.2, 8), green, [0, 0.54, 0]), part(tube(0.06, 0.07, 0.12, 8), '#c99860', [0, 0.68, 0]), part(box(0.24, 0.26, 0.42), '#f4e8cc', [0, 0, 0])]);
 }

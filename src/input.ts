@@ -1,6 +1,7 @@
 // Thumb stick, keyboard, looking around and zooming → one simple state the game reads every frame.
 import type { Input } from './sim/boat';
 import { Helm, turnBetween } from './helm';
+import type { Post } from './sim/game';
 
 const DEAD = 0.14;
 /** Thumb offset from the stick's middle (px) → throttle and steering. Up is ahead. */
@@ -18,8 +19,6 @@ export function keysToInput(down: Set<string>): Input {
   return { throttle: on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), steer: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') };
 }
 
-/** What the thumbs and keys are doing now: steering, walking or working the crane. */
-export type Use = 'helm' | 'walk' | 'winch';
 const GAME_KEYS = /^(Key[WASDEQ]|Arrow(Up|Down|Left|Right)|Space)$/;
 
 const TAP_MS = 300, TAP_GAP = 350, TAP_MOVE = 12;
@@ -52,18 +51,22 @@ export class Controls {
   zoom = 1;
   onAct: () => void = () => {};
   onSecond: () => void = () => {};
-  private use: Use = 'helm';
+  /** A short tap on the picture, in page pixels. */
+  onTap: (x: number, y: number) => void = () => {};
+  onNumber: (n: number) => void = () => {};
+  private use: Post = 'helm';
   onFirstTouch: () => void = () => {};
   onStart: () => void = () => {};
 
   constructor(canvas: HTMLElement, private zone: HTMLElement, private base: HTMLElement, private knob: HTMLElement, act: HTMLElement, second: HTMLElement, helmParts: HelmParts) {
     this.wireHelm(helmParts);
     addEventListener('keydown', e => {
-      if (e.metaKey || e.ctrlKey || e.altKey || !GAME_KEYS.test(e.code)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
+      if (/^Digit[1-4]$/.test(e.code) && !e.repeat) { this.onNumber(Number(e.code[5]) - 1); return; }
+      if (!GAME_KEYS.test(e.code)) return;
       if (e.target instanceof HTMLButtonElement && e.code === 'Space') return; // the button's own click
       e.preventDefault();
-      if (document.querySelector('dialog[open]')) return;
-      if (!e.repeat && (e.code === 'KeyE' || (e.code === 'Space' && this.use === 'winch'))) this.onAct();
+      if (!e.repeat && (e.code === 'KeyE' || (e.code === 'Space' && this.use !== 'helm'))) this.onAct();
       if (!e.repeat && (e.code === 'KeyQ' || (e.code === 'Space' && this.use === 'helm'))) this.onSecond();
       this.keys.add(e.code);
       this.onStart();
@@ -90,7 +93,8 @@ export class Controls {
     zone.addEventListener('pointerup', up);
     zone.addEventListener('pointercancel', up);
 
-    canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); this.look.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
+    let tap = { x: 0, y: 0, t: 0, id: -1 };
+    canvas.addEventListener('pointerdown', e => { tap = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: this.look.size ? -1 : e.pointerId }; canvas.setPointerCapture(e.pointerId); this.look.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
     canvas.addEventListener('pointermove', e => {
       const p = this.look.get(e.pointerId);
       if (!p) return;
@@ -100,7 +104,7 @@ export class Controls {
       if (this.look.size === 2 && before > 0) this.zoom *= before / Math.max(1, this.spread());
     });
     const end = (e: PointerEvent) => { this.look.delete(e.pointerId); };
-    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointerup', e => { end(e); if (e.pointerId === tap.id && e.timeStamp - tap.t < TAP_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < TAP_MOVE) this.onTap(e.clientX, e.clientY); });
     canvas.addEventListener('pointercancel', end);
     canvas.addEventListener('wheel', e => { e.preventDefault(); this.zoom *= Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.0022); }, { passive: false });
     for (const [el, go] of [[act, () => this.onAct()], [second, () => this.onSecond()]] as const) {
@@ -114,7 +118,7 @@ export class Controls {
   get steerType() { return this.type; }
   set steerType(t: SteerType) { this.type = t; this.helm.reset(); this.release(); }
   /** Changing post lets go of everything, so a held stick never carries over. */
-  setUse(u: Use) { if (u === this.use) return; this.use = u; this.helm.reset(); this.release(); }
+  setUse(u: Post) { if (u === this.use) return; this.use = u; this.helm.reset(); this.release(); }
   /** The stick or keys as a direction on screen: x right, y up. */
   get move() { const k = keysToInput(this.keys); return { x: k.steer || this.stick.steer, y: k.throttle || this.stick.throttle }; }
   /** Once a frame, before reading `input`. */

@@ -42,9 +42,9 @@ async function phone(browser, url, name, device) {
   // leave the wheel and walk about with the same stick
   const big = await page.locator('.act').boundingBox();
   await touch(cdp, 'touchStart', [[big.x + 40, big.y + 40]]); await touch(cdp, 'touchEnd', []);
-  await until(page, () => window.harbour.game.post === 'walk');
+  await until(page, () => window.harbour.me.post === 'walk');
   await touch(cdp, 'touchStart', [[x, y]]); await touch(cdp, 'touchMove', [[x, y + 60]]);
-  await until(page, () => window.harbour.game.sailor.z < -1.2 || Math.abs(window.harbour.game.sailor.x) > 0.3 || window.harbour.game.sailor.speed > 1); await touch(cdp, 'touchEnd', []);
+  await until(page, () => window.harbour.me.z < -1.2 || Math.abs(window.harbour.me.x) > 0.3 || window.harbour.me.speed > 1); await touch(cdp, 'touchEnd', []);
   await page.waitForTimeout(500); await shot('walking');
   if (H > W) { // turning the phone keeps the trip going
     const was = await state(page);
@@ -59,7 +59,7 @@ async function phone(browser, url, name, device) {
 async function wheel(browser, url, name, device) {
   const { page, ctx, errors, shot } = await open(browser, url, name, device.deviceScaleFactor ? { ...device, deviceScaleFactor: 1 } : device);
   await page.locator('.gear').click(); await page.locator('[data-steer=wheel]').click(); await shot('settings');
-  await page.locator('.done').click();
+  await page.locator('.done:not([data-close])').click();
   await page.reload(); await until(page, () => window.harbour?.view.renderer.info.render.frame > 2); // the choice is remembered
   const { width: W, height: H } = page.viewportSize(), box = s => page.locator(s).boundingBox();
   const parts = await Promise.all(['.wheel', '.rudder', '.lever', '.act', '.second'].map(box));
@@ -90,7 +90,7 @@ async function wheel(browser, url, name, device) {
   await until(page, () => window.harbour.helm.angle === 0);
   await touch(cdp, 'touchStart', [[lx, l.y + l.height - 20]]); await touch(cdp, 'touchEnd', []);
   await until(page, () => window.harbour.boat.u < 1);
-  await page.locator('.gear').click(); await page.locator('[data-steer=stick]').click(); await page.locator('.done').click();
+  await page.locator('.gear').click(); await page.locator('[data-steer=stick]').click(); await page.locator('.done:not([data-close])').click();
   assert(!(await page.locator('.wheel').isVisible())); assert.equal((await state(page)).input.throttle, 0, 'switching lets go of the lever');
   assert.deepEqual(errors, []); await ctx.close();
   return `${name}: ok`;
@@ -106,10 +106,10 @@ async function job(browser, url, name, opts) {
     const beside = i => { const l = G.job.loads[i], b = G.boat; Object.assign(b, { x: l.x + 5, z: l.z + 2, u: 0, v: 0, yaw: 0, heading: 0 }); };
     let n = 0, t0 = G.t, placed = false; beside(0);
     const timer = setInterval(() => {
-      const s = G.sailor, c = G.crane, b = G.boat;
+      const s = window.harbour.me, c = G.crane, b = G.boat;
       if (n === 3) { go(0, 0, 9); clearInterval(timer); window.loaded = true; return; }
-      if (G.post === 'helm') { press('KeyE'); return; }
-      if (G.post === 'walk') { const r = s.x < 0.65 ? [0.9, -0.6] : [0.85, -1.5]; if (Math.hypot(s.x - 0.85, s.z + 1.5) < 0.5) { go(0, 0, 9); press('KeyE'); } else go(r[0] - s.x, r[1] - s.z, 0.12); return; }
+      if (window.harbour.me.post === 'helm') { press('KeyE'); return; }
+      if (window.harbour.me.post === 'walk') { const r = s.x < 0.65 ? [0.9, -0.6] : [0.85, -1.5]; if (Math.hypot(s.x - 0.85, s.z + 1.5) < 0.5) { go(0, 0, 9); press('KeyE'); } else go(r[0] - s.x, r[1] - s.z, 0.12); return; }
       if (c.moving !== 'no') { go(0, 0, 9); return; }
       if (c.load < 0) {
         const l = G.job.loads[n]; if (l.at === 'deck') { n++; if (n < 3) { beside(n); t0 = G.t; } return; }
@@ -120,19 +120,73 @@ async function job(browser, url, name, opts) {
     }, 25);
   });
   const W = f => page.waitForFunction(f, null, { timeout: 75000 });
-  await W(() => window.harbour.game.post === 'winch' && window.harbour.game.t > 6); await shot('crane');
+  await W(() => window.harbour.me.post === 'winch' && window.harbour.game.t > 6); await shot('crane');
   await W(() => window.harbour.game.crane.load >= 0 && window.harbour.game.crane.moving === 'no'); await shot('lifted');
   await W(() => window.loaded); await shot('loaded');
-  await page.keyboard.press('KeyQ'); assert.equal(await page.evaluate(() => window.harbour.game.post), 'walk');
+  await page.keyboard.press('KeyQ'); await W(() => window.harbour.me.post === 'walk');
   await page.waitForTimeout(800); await shot('on-deck');
   await page.evaluate(() => Object.assign(window.harbour.boat, { x: 0, z: 14, heading: Math.PI, u: 0 })); await page.waitForTimeout(1200); await shot('harbour');
   await page.evaluate(() => Object.assign(window.harbour.boat, { x: 0, z: 3, heading: 0, u: 0 }));
   await W(() => document.querySelector('.paid').open); await page.waitForTimeout(900); await shot('paid');
   assert.match(await page.locator('.total').innerText(), /[1-9]\d+ coins/);
   const [stop, next] = await Promise.all(['[data-stop]', '[data-next]'].map(q => page.locator(q).boundingBox())); assert(Math.abs(stop.width - next.width) < 2 && stop.height === next.height, 'stopping is as easy as going on');
-  await page.locator('[data-next]').click(); assert.equal(await page.evaluate(() => window.harbour.game.job.done), false);
+  await page.locator('[data-next]').click(); await W(() => !window.harbour.game.job.done);
   assert.deepEqual(errors, []); await ctx.close();
   return `${name}: ok`;
+}
+// A tiny relay on this computer that introduces the browsers to each other, as the public ones do.
+function relay() {
+  const { WebSocketServer } = require('ws'), wss = new WebSocketServer({ port: 0 }), subs = new Map();
+  const fits = (f, e) => (!f.kinds || f.kinds.includes(e.kind)) && (!f.since || e.created_at >= f.since) && Object.entries(f).every(([k, v]) => k[0] !== '#' || e.tags.some(t => t[0] === k[1] && v.includes(t[1])));
+  wss.on('connection', w => { subs.set(w, new Map()); w.on('close', () => subs.delete(w)); w.on('message', d => {
+    const [k, a, ...f] = JSON.parse(d);
+    if (k === 'REQ') { subs.get(w).set(a, f); w.send(JSON.stringify(['EOSE', a])); } else if (k === 'CLOSE') subs.get(w).delete(a);
+    else if (k === 'EVENT') { w.send(JSON.stringify(['OK', a.id, true, ''])); for (const [c, m] of subs) for (const [id, q] of m) if (q.some(x => fits(x, a))) c.send(JSON.stringify(['EVENT', id, a])); }
+  }); });
+  return new Promise(r => wss.on('listening', () => r({ port: wss.address().port, close: () => { for (const c of wss.clients) c.terminate(); wss.close(); } })));
+}
+// Three devices with real peer-to-peer links: join by code and by link, share the work, lose the host, reload.
+async function crew(browser, url) {
+  const r = await relay(), at = `${url}?job=3&relay=ws://localhost:${r.port}`, W = (p, f, a) => p.waitForFunction(f, a, { timeout: 25000 });
+  const phoneOf = d => ({ ...devices[d], deviceScaleFactor: 1 });
+  const [A, B, C] = await Promise.all([open(browser, at, 'crew-host', phoneOf('iPhone 13')), open(browser, at, 'crew-laptop', { viewport: { width: 1000, height: 640 } }), open(browser, at, 'crew-phone', phoneOf('iPhone 13'))]);
+  await A.page.locator('.mates-btn').click(); await A.shot('menu'); await A.page.locator('.name').fill('Asha'); await A.page.locator('[data-start]').click();
+  await W(A.page, () => /^\w{5}$/.test(document.querySelector('.shown-code').textContent) && window.harbour.session); await A.shot('code');
+  const code = await A.page.locator('.shown-code').innerText(); assert.match(A.page.url(), new RegExp(`crew=${code}`));
+  await A.page.locator('.crew [data-close]').click();
+  await B.page.locator('.mates-btn').click(); await B.page.locator('.name').fill('Wade <b>'); await B.page.locator('.code').fill(code.toLowerCase()); await B.page.keyboard.press('Enter');
+  const crewOf = n => [A, B].map(p => W(p.page, k => window.harbour.game.crew.length === k, n)); const t0 = Date.now();
+  await Promise.all(crewOf(2)); const took = Date.now() - t0;
+  assert.equal(await B.page.locator('.labels div').count(), 2); assert.equal(await B.page.locator('.labels b b').count(), 0, 'names are only text');
+  // the host lets go of the wheel, the laptop takes it and sails; the phone sees the boat move
+  await A.page.locator('.act').tap(); await W(A.page, () => window.harbour.me.post === 'walk');
+  await A.page.evaluate(() => Object.assign(window.harbour.game.crew.find(s => s.id !== window.harbour.me.id), { x: 0, z: -0.6 }));
+  await W(B.page, () => /Steer/.test(document.querySelector('.act').textContent)); await B.page.keyboard.press('KeyE');
+  await W(A.page, () => window.harbour.game.crew.some(s => s.post === 'helm' && s.id !== window.harbour.me.id));
+  await B.page.keyboard.down('KeyW'); await W(A.page, () => window.harbour.boat.u > 4); await Promise.all([A.shot('friend-steers'), B.shot('steering')]);
+  const gap = await Promise.all([A, B].map(p => p.page.evaluate(() => ({ x: window.harbour.boat.x, z: window.harbour.boat.z })))); assert(Math.hypot(gap[0].x - gap[1].x, gap[0].z - gap[1].z) < 8, 'same boat, same place');
+  // the engine, a feeling and a pointing finger
+  await A.page.evaluate(() => Object.assign(window.harbour.me, { x: -1.2, z: 0.35 })); await W(A.page, () => /Engine/.test(document.querySelector('.act').textContent)); await A.page.locator('.act').tap();
+  await W(A.page, () => /Stoke/.test(document.querySelector('.act').textContent)); for (let i = 0; i < 4; i++) { await A.page.locator('.act').tap(); await A.page.waitForTimeout(120); }
+  await W(B.page, () => window.harbour.game.engine.heat > 0.3);
+  await A.page.locator('.smile').tap(); await A.page.locator('[data-emote="0"]').tap(); await W(B.page, () => /👋/.test(document.querySelector('.labels').textContent));
+  await B.page.mouse.click(300, 330); await W(A.page, () => /Wade.*look there/.test(document.querySelector('.note').textContent)); await Promise.all([A.shot('stoking'), B.shot('point')]);
+  // a third friend opens the link in the middle of the trip
+  await C.page.goto(`${at}&crew=${code}`); await W(C.page, () => document.querySelector('.crew').open); await C.shot('invited'); await C.page.locator('[data-join]').click();
+  await Promise.all([...crewOf(3), W(C.page, () => window.harbour.game.crew.length === 3)]); await C.page.waitForTimeout(500);
+  await A.page.evaluate(() => Object.assign(window.harbour.game.crew.find(s => s.coat === 2), { x: 0, z: 2.4 })); await W(C.page, () => /Light/.test(document.querySelector('.act').textContent)); await C.page.locator('.act').tap();
+  await W(B.page, () => window.harbour.game.lamp.on); await C.page.waitForTimeout(1500); await Promise.all([C.shot('light'), B.shot('three')]);
+  // the host's phone goes away: the trip goes on
+  const z = await B.page.evaluate(() => window.harbour.boat.z); await A.ctx.close(); const t1 = Date.now();
+  await Promise.race([B, C].map(p => W(p.page, () => window.harbour.session.role === 'host'))); const back = Date.now() - t1;
+  await W(B.page, () => window.harbour.game.crew.length === 2 && window.harbour.session.role !== 'finding'); await W(C.page, () => window.harbour.game.crew.length === 2); const gone = Date.now() - t1;
+  const roles = await Promise.all([B, C].map(p => p.page.evaluate(() => window.harbour.session.role))); assert.deepEqual([...roles].sort(), ['guest', 'host']);
+  assert(await B.page.evaluate(was => window.harbour.boat.z > was - 5 && window.harbour.me.post === 'helm', z), 'still at the wheel, still under way');
+  await B.page.keyboard.up('KeyW');
+  // a reload brings you straight back aboard
+  await C.page.reload(); await W(C.page, () => window.harbour?.session && window.harbour.session.role !== 'finding' && window.harbour.game.crew.length === 2);
+  assert.deepEqual([...A.errors, ...B.errors, ...C.errors], []); await Promise.all([B.ctx.close(), C.ctx.close()]); r.close();
+  return `crew: ok, joined in ${(took / 1000).toFixed(1)} s, sailed on ${(back / 1000).toFixed(1)} s after the host left (name gone after ${(gone / 1000).toFixed(1)} s)`;
 }
 async function laptop(browser, url) {
   const { page, ctx, errors, shot } = await open(browser, url, 'laptop', { viewport: { width: 1280, height: 760 } });
@@ -156,10 +210,10 @@ async function laptop(browser, url) {
 (async () => {
   let url = process.env.URL;
   if (!url) { await new Promise(r => server.listen(0, r)); url = `http://localhost:${server.address().port}/S3/`; }
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] });
   const only = process.env.ONLY, plays = [() => phone(browser, url, 'portrait', devices['iPhone 13']), () => phone(browser, url, 'landscape', devices['iPhone 13 landscape']), () => laptop(browser, url),
     () => job(browser, url, 'job-portrait', { ...devices['iPhone 13'], deviceScaleFactor: 1 }), () => job(browser, url, 'job-laptop', { viewport: { width: 1280, height: 760 } }),
-    () => wheel(browser, url, 'wheel-portrait', devices['iPhone 13']), () => wheel(browser, url, 'wheel-landscape', devices['iPhone 13 landscape']), () => wheel(browser, url, 'wheel-small', { ...devices['iPhone SE'], viewport: { width: 320, height: 520 } }), () => wheel(browser, url, 'wheel-laptop', { viewport: { width: 1280, height: 760 }, hasTouch: true })];
+    () => wheel(browser, url, 'wheel-portrait', devices['iPhone 13']), () => wheel(browser, url, 'wheel-landscape', devices['iPhone 13 landscape']), () => wheel(browser, url, 'wheel-small', { ...devices['iPhone SE'], viewport: { width: 320, height: 520 } }), () => wheel(browser, url, 'wheel-laptop', { viewport: { width: 1280, height: 760 }, hasTouch: true }), () => crew(browser, url)];
   const all = await Promise.allSettled(plays.filter((_, i) => !only || only.split(',').includes(String(i))).map(p => p()));
   await browser.close(); server.close();
   for (const r of all) console.log(r.status === 'fulfilled' ? r.value : `FAILED ${r.reason?.stack || r.reason}`);
