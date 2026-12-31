@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newBoat, STEP } from '../src/sim/boat';
-import { GOODS } from '../src/sim/cargo';
+import { GOODS, HEAVY, LIGHT } from '../src/sim/cargo';
 import { DECK, halfWidth, keepOnDeck, overDeck, toBoat, toWorld, WINCH_SPOT } from '../src/sim/deck';
 import { act, action, gain, guide, leave, nearestSunk, newGame, newJob, newSailor, pay, sailor, startJob, stepGame as step, type Game } from '../src/sim/game';
 import { HARBOUR, LIGHTHOUSE, QUAY } from '../src/sim/world';
@@ -62,7 +62,7 @@ describe('salvage job', () => {
   it('is the same for the same number, and varied over many', () => {
     expect(newJob(4)).toEqual(newJob(4));
     const all = Array.from({ length: 40 }, (_, i) => newJob(i));
-    expect(new Set(all.map(j => j.wreck.x)).size).toBeGreaterThan(3); expect(new Set(all.flatMap(j => j.loads.map(l => l.kind))).size).toBe(Object.keys(GOODS).length);
+    expect(new Set(all.map(j => j.wreck.x)).size).toBeGreaterThan(3); expect(new Set(all.flatMap(j => j.loads.map(l => l.kind))).size).toBe(HEAVY.length + LIGHT.length);
     for (const j of all) for (const l of j.loads) for (const r of [LIGHTHOUSE, HARBOUR]) expect(Math.hypot(l.x - r.x, l.z - r.z)).toBeGreaterThan(r.r + 8);
   });
   for (const seed of [1, 2, 3, 4, 5, 6]) it(`can be played from start to pay (job ${seed})`, () => {

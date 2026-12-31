@@ -1,9 +1,10 @@
 import { VERSION } from '../config';
 import { compass, knots } from '../sim/boat';
 import { COATS } from '../render/models';
-import { action, guide, needle, sailor, type Action, type Game } from '../sim/game';
+import { action, BRIGHT, bright, greenOf, guide, needle, PERFECT, sailor, type Action, type Game } from '../sim/game';
 import type { HelmParts, SteerType } from '../input';
 import type { Helm } from '../helm';
+import { CHOICES } from '../rest';
 import { cleanCode, type Link } from '../net/transport';
 import './hud.css';
 
@@ -16,11 +17,12 @@ const DOWN = icon('<path d="M12 4v15m-6-6 6 6 6-6"/>'), UP = icon('<path d="M12 
 const FIRE = icon('<path d="M12 3c1 4 5 5.500 5 10.500a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.500 1 2 1.500 2C11 9 10 6 12 3z"/>');
 const LAMP = icon('<path d="M4 9h6l4-3v12l-4-3H4zM18 8l3-1.500M18 12h3.500M18 16l3 1.500M7 15v5"/>');
 const HAMMER = icon('<path d="M14 4 6.500 8l2 4L16 8zM11.500 9.500 19 20M16 8l3-1-2-4-3 1"/>');
+const STAIRS = icon('<path d="M4 20h4v-4h4v-4h4V8h4M6 11V4m-3 3 3-3 3 3"/>'), MIRROR = icon('<ellipse cx="12" cy="10" rx="5" ry="7"/><path d="M12 17v4M8 21h8M10 8l3-2"/>'), LOCK = icon('<path d="m5 12.500 4.500 4.500L19 7"/>');
 const HELM = icon('<circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.2"/><path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4m0-13.4L5.3 18.7"/>');
-const ACTS: Record<Exclude<Action, null>, [string, string]> = { walk: [WALK, 'Walk'], steer: [HELM, 'Steer'], crane: [CRANE, 'Crane'], lower: [DOWN, 'Lower'], raise: [UP, 'Raise'], engine: [FIRE, 'Engine'], stoke: [FIRE, 'Stoke'], lamp: [LAMP, 'Light'], mend: [HAMMER, 'Repair'], strike: [HAMMER, 'Hit'] };
+const ACTS: Record<Exclude<Action, null>, [string, string]> = { walk: [WALK, 'Walk'], steer: [HELM, 'Steer'], crane: [CRANE, 'Crane'], lower: [DOWN, 'Lower'], raise: [UP, 'Raise'], engine: [FIRE, 'Engine'], stoke: [FIRE, 'Stoke'], lamp: [LAMP, 'Light'], mend: [HAMMER, 'Repair'], strike: [HAMMER, 'Hit'], climb: [STAIRS, 'Climb'], tune: [MIRROR, 'Mirror'], lock: [LOCK, 'Lock'], ignite: [FIRE, 'Light it!'] };
 const CREW = icon('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-4 2.5-6.5 6-6.5s6 2.5 6 6.5M16 5.2a3 3 0 0 1 0 5.7M17.5 14c2.3.7 3.5 2.8 3.5 6"/>');
 export const EMOTES = ['👋', '👍', '😂', '❤️'];
-const POSTS = { helm: 'At the wheel', walk: 'On deck', winch: 'On the crane', engine: 'Stoking', lamp: 'On the light', mend: 'Mending' };
+const POSTS = { helm: 'At the wheel', walk: 'On deck', winch: 'On the crane', engine: 'Stoking', lamp: 'On the light', mend: 'Mending', climb: 'On the tower', lens: 'At the mirrors' };
 export interface CrewState { code: string; state: 'off' | 'finding' | 'on'; me: string; waited: number; link: Link | null }
 export interface Label { id: string; name: string; coat: number; x: number; y: number }
 const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 19 20l-7-4-7 4z" fill="currentColor"/></svg>';
@@ -38,6 +40,7 @@ export class Hud {
   readonly zone: HTMLElement; readonly base: HTMLElement; readonly knob: HTMLElement; readonly act: HTMLButtonElement; readonly second: HTMLButtonElement; readonly helm: HelmParts;
   onSheetClosed: () => void = () => {};
   onSteerType: (t: SteerType) => void = () => {};
+  onRest: (minutes: number) => void = () => {};
   private wheel: HTMLElement; private mark: HTMLElement; private fill: HTMLElement; private grip: HTMLElement; private drawn = '';
   onMute: () => boolean = () => false;
   private speed: HTMLElement; private dir: HTMLElement; private note: HTMLElement; private hint: HTMLElement;
@@ -53,7 +56,7 @@ export class Hud {
       <button class="next" hidden>Choose a job</button>
       <button class="mute" aria-label="Sound" aria-pressed="${!muted}">${muted ? OFF : ON}</button>
       <button class="mates-btn" aria-label="Sail with friends">${CREW}<i></i></button>
-      <button class="gear" aria-label="Steering settings">${GEAR}</button>
+      <button class="gear" aria-label="Settings">${GEAR}</button>
       <div class="gauge" aria-hidden="true"><i></i></div><div class="labels" aria-hidden="true"></div>
       <div class="note" role="status"></div>
       <div class="hint touch"><span class="for-stick">Push the stick up to sail</span><span class="for-wheel">Slide the lever up, then turn the wheel</span></div>
@@ -68,11 +71,14 @@ export class Hud {
       <div class="emotes"><div class="row" hidden>${EMOTES.map((e, i) => `<button data-emote="${i}" aria-label="${['Wave', 'Thumbs up', 'Laugh', 'Heart'][i]}">${e}</button>`).join('')}</div><button class="smile" aria-label="Send a feeling">😊</button></div>
       <button class="update" hidden>New version ready. Tap to refresh</button>
       <small class="ver">v${VERSION}</small>
-      <dialog class="sheet" aria-labelledby="steer-title"><h2 id="steer-title">Steering</h2>
+      <dialog class="sheet" aria-labelledby="steer-title"><h2 id="steer-title">Settings</h2><h3>Steering</h3>
         <div class="choices">
           <button data-steer="stick"><svg viewBox="-100 -100 200 200" aria-hidden="true"><circle r="78" fill="none" stroke="currentColor" stroke-width="8" opacity=".5"/><circle cx="16" cy="-26" r="38" fill="#e5b56a"/></svg><b><span class="on-touch">Joystick</span><span class="on-keys">Direct keys</span></b><span>One control for speed and turning. Let go and the boat slows down.</span></button>
           <button data-steer="wheel">${WHEEL.replace(/id="(\w+)"/g, 'id="$1-2"').replace(/url\(#(\w+)\)/g, 'url(#$1-2)')}<b>Ship’s wheel</b><span>A wheel that turns two times each way, and a gas and brake lever. Both stay where you leave them. Double-tap to centre.</span></button>
-        </div><button class="done">Done</button></dialog>
+        </div>
+        <h3 id="rest-title">Break bell</h3><p class="small">After a long stretch the harbour bell suggests a break. The game never stops you.</p>
+        <div class="rest-in" role="group" aria-labelledby="rest-title">${CHOICES.map(m => `<button data-rest="${m}">${m ? `${m} min` : 'Off'}</button>`).join('')}</div>
+        <button class="done">Done</button></dialog>
       <dialog class="sheet crew" aria-labelledby="crew-title"><h2 id="crew-title" tabindex="-1" autofocus>Sail with friends</h2>
         <div class="alone"><label>Your name<input class="name" maxlength="12" autocomplete="nickname" placeholder="Sailor"></label>
           <button class="big" data-start>Start a crew</button><p>or join a friend’s crew</p>
@@ -100,6 +106,7 @@ export class Hud {
     sheet.addEventListener('close', () => this.onSheetClosed());
     sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); }); // a tap outside
     for (const b of root.querySelectorAll<HTMLElement>('[data-steer]')) b.addEventListener('click', () => this.onSteerType(b.dataset.steer as SteerType));
+    for (const b of root.querySelectorAll<HTMLElement>('[data-rest]')) b.addEventListener('click', () => { this.onRest(Number(b.dataset.rest)); this.showRest(Number(b.dataset.rest)); });
     const mute = q('.mute');
     mute.addEventListener('click', () => { const m = this.onMute(); mute.innerHTML = m ? OFF : ON; mute.setAttribute('aria-pressed', String(!m)); mute.blur(); });
     q('.update').addEventListener('click', () => location.reload());
@@ -108,6 +115,7 @@ export class Hud {
     document.body.classList.toggle('helm-on', t === 'wheel');
     for (const b of this.hint.querySelectorAll<HTMLElement>('[data-steer]')) b.setAttribute('aria-pressed', String(b.dataset.steer === t));
   }
+  showRest(m: number) { for (const b of this.hint.querySelectorAll<HTMLElement>('[data-rest]')) b.setAttribute('aria-pressed', String(Number(b.dataset.rest) === m)); }
   drawHelm(h: Helm) {
     const { steer, throttle } = h.input, now = `${h.angle.toFixed(1)}|${throttle.toFixed(3)}`;
     if (now === this.drawn) return;
@@ -140,10 +148,13 @@ export class Hud {
 
     if (post === 'engine') { const i = this.hint.querySelector<HTMLElement>('.gauge i')!; i.style.left = `${g.engine.heat * 100}%`; i.parentElement!.classList.toggle('steam', g.engine.steam > 0); }
 
-    if (post === 'mend') this.hint.querySelector<HTMLElement>('.gauge i')!.style.left = `${needle(g.t) * 100}%`;
+    if (post === 'mend' || post === 'lens') {
+      const i = this.hint.querySelector<HTMLElement>('.gauge i')!, box = i.parentElement!, [a, z] = post === 'mend' ? greenOf(g) : [BRIGHT, 1], m = post === 'lens' ? g.job?.mirrors[sailor(g, me)!.x] : null;
+      i.style.left = `${(m ? bright(m) : needle(g.t)) * 100}%`; box.style.setProperty('--from', `${a * 100}%`); box.style.setProperty('--to', `${z * 100}%`); box.style.setProperty('--best', `${post === 'lens' ? PERFECT * 100 : 100}%`);
+    }
     const { text, to } = guide(g, me), j = g.job, off = !j || j.done;
     const far = to ? Math.round(Math.hypot(to.x - b.x, to.z - b.z)) : 0;
-    const pips = j ? [...j.loads.map(l => l.at), ...j.lamps.map(l => (l.fix === 1 ? 'home' : l.fix ? 'hook' : 'quay'))].map(at => `<i class="${at}"></i>`).join('') : '', line = `${text}|${far > 12 ? far : ''}|${pips}|${off}`;
+    const pips = j ? [...j.loads.map(l => l.at), ...j.lamps.map(l => (l.fix === 1 ? 'home' : l.fix ? 'hook' : 'quay')), ...j.mirrors.map(m => (m.set ? 'home' : 'quay'))].map(at => `<i class="${at}"></i>`).join('') : '', line = `${text}|${far > 12 ? far : ''}|${pips}|${off}`;
     if (line !== this.lastJob) {
       this.lastJob = line; const q = (c: string) => this.hint.querySelector<HTMLElement>(c)!;
       if (q('.todo').textContent !== text) q('.todo').textContent = text;

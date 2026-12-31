@@ -3,14 +3,14 @@ import { newBoat, STEP, stepBoat, type Boat, type Input, type Trim } from './boa
 import { GOODS, HEAVY, LIGHT, worth, type Load } from './cargo';
 import { CRANE, DECK, ENGINE_SPOT, HELM_SPOT, keepOnDeck, LAMP_SPOT, overDeck, toBoat, toWorld, WINCH_SPOT } from './deck';
 import { heightAt } from './waves';
-import { BUOYS, PLACES, QUAY, ROCKS, SITES, WRECK_R, type Rock, type Spot } from './world';
+import { BUOYS, isOpen, PLACES, QUAY, ROCKS, SITES, towerPlace, TOWERS, WRECK_R, type Rock, type Spot } from './world';
 
-export type Post = 'helm' | 'walk' | 'winch' | 'engine' | 'lamp' | 'mend';
-export type Station = Exclude<Post, 'walk' | 'mend'>;
-export const KINDS = ['courier', 'repair', 'salvage', 'bigwreck'] as const;
+export type Post = 'helm' | 'walk' | 'winch' | 'engine' | 'lamp' | 'mend' | 'climb' | 'lens';
+export type Station = Exclude<Post, 'walk' | 'mend' | 'climb' | 'lens'>;
+export const KINDS = ['courier', 'repair', 'salvage', 'bigwreck', 'relight'] as const;
 export type JobKind = (typeof KINDS)[number];
 /** What the big button would do now. */
-export type Action = 'walk' | 'steer' | 'crane' | 'lower' | 'raise' | 'engine' | 'lamp' | 'stoke' | 'mend' | 'strike' | null;
+export type Action = 'walk' | 'steer' | 'crane' | 'lower' | 'raise' | 'engine' | 'lamp' | 'stoke' | 'mend' | 'strike' | 'climb' | 'tune' | 'lock' | 'ignite' | null;
 /** A button press: an action, letting go of the crane or engine, or choosing a job by kind and number. */
 export type Press = Exclude<Action, null> | 'leave' | `job:${JobKind}:${number}`;
 /** What one player is doing during one step. */
@@ -18,9 +18,10 @@ export interface Order { steer: Input; move: { x: number; y: number }; press?: P
 export type Orders = Record<string, Order | undefined>;
 export type GameEvent =
   | { is: 'hit' | 'splash' | 'thud'; force: number } | { is: 'grab' | 'aboard' | 'lost' | 'home' | 'stowed'; load: number }
-  | { is: 'bottle' | 'found'; bottle: number } | { is: 'stoke' | 'steam' | 'miss' | 'done' | 'job' } | { is: 'strike'; lamp: number; good: boolean } | { is: 'mended'; lamp: number };
+  | { is: 'bottle' | 'found'; bottle: number } | { is: 'stoke' | 'steam' | 'miss' | 'done' | 'job' } | { is: 'strike'; lamp: number; good: boolean } | { is: 'mended'; lamp: number }
+  | { is: 'lock'; mirror: number; good: boolean } | { is: 'dim' } | { is: 'light'; tower: number };
 
-export interface Sailor { id: string; name: string; /** which raincoat */ coat: number; post: Post; x: number; z: number; face: number; speed: number; /** seconds until the hammer is up again */ busy: number }
+export interface Sailor { id: string; name: string; /** which raincoat */ coat: number; post: Post; x: number; z: number; face: number; speed: number; /** levels in Helm, Deck and Engine */ skill: number[]; /** seconds until the hammer is up again */ busy: number }
 export interface Crane {
   /** where the tip of the boom is, in boat space */
   x: number; z: number;
@@ -35,8 +36,10 @@ export interface Engine { heat: number; /** seconds of steam left after overheat
 export interface Lamp extends Spot { on: boolean }
 /** A buoy whose lamp is out; fix runs from 0 to 1. */
 export interface Dark extends Spot { buoy: number; fix: number }
-export interface Job { kind: JobKind; seed: number; /** the place the post starts from */ from: number; bottles: Bottle[]; wreck: Spot | null; loads: Load[]; lamps: Dark[]; /** clean hammer strokes */ clean: number; seconds: number; unload: number; done: boolean }
-export interface Game { t: number; boat: Boat; crew: Sailor[]; crane: Crane; engine: Engine; lamp: Lamp; job: Job | null; rocks: Rock[]; events: GameEvent[] }
+/** One of the three mirrors round a lighthouse lens: turned to a, it should be at want. */
+export interface Mirror { a: number; want: number; set: boolean }
+export interface Job { kind: JobKind; seed: number; /** the place the post starts from */ from: number; bottles: Bottle[]; wreck: Spot | null; loads: Load[]; lamps: Dark[]; /** the lighthouse to relight, or -1 */ tower: number; mirrors: Mirror[]; shining: boolean; /** lighthouses lit when it was given out */ waters: number; /** clean hammer strokes and mirrors set just right */ clean: number; seconds: number; unload: number; done: boolean }
+export interface Game { t: number; boat: Boat; crew: Sailor[]; crane: Crane; engine: Engine; lamp: Lamp; job: Job | null; /** lighthouses that shine, one bit each */ lit: number; rocks: Rock[]; events: GameEvent[] }
 
 export const MAX_CREW = 4, LIGHT_R = 8, BOTTLE_PAY = 20;
 export const TIP = DECK + 3.15, ROPE_UP = 1.05, REACH = 4.4;
@@ -51,23 +54,19 @@ export function random(seed: number) {
   return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-export function newJob(seed: number, kind: JobKind = 'salvage', from = 0): Job {
+export function newJob(seed: number, kind: JobKind = 'salvage', from = 0, waters = 0): Job {
   const rnd = random(seed * 7919 + 13);
-  if (kind === 'courier' || kind === 'repair') return shortJob(seed, kind, from, rnd);
-  const wreck = SITES[Math.floor(rnd() * SITES.length)];
+  if (kind === 'courier' || kind === 'repair') return shortJob(seed, kind, from, waters, rnd);
+  if (kind === 'relight') return relight(seed, waters, rnd);
+  const sites = SITES.filter(s => isOpen(s, waters)), wreck = sites[Math.floor(rnd() * sites.length)];
   const light = [...LIGHT];
   const take = () => light.splice(Math.floor(rnd() * light.length), 1)[0];
   const kinds = [HEAVY[Math.floor(rnd() * HEAVY.length)], take(), take()];
   if (kind === 'bigwreck') kinds.push(HEAVY.filter(k => k !== kinds[0])[Math.floor(rnd() * 2)]);
   const turn = rnd() * 7;
-  // bottles lie to either side of the way from the harbour to the wreck
-  const len = Math.hypot(wreck.x, wreck.z), bottles: Bottle[] = [];
-  for (let i = 0; i < 4; i++) {
-    const f = 0.24 + i * 0.19 + rnd() * 0.08, side = (i % 2 ? 1 : -1) * (12 + rnd() * 20), x = wreck.x * f + (wreck.z / len) * side, z = wreck.z * f - (wreck.x / len) * side;
-    if (ROCKS.every(r => Math.hypot(r.x - x, r.z - z) > r.r + 9)) bottles.push({ x, z, at: 'hidden', lit: 0 });
-  }
+  const bottles = strewn(wreck, rnd);
   return {
-    kind, seed, from: 0, bottles, wreck, lamps: [], clean: 0, seconds: 0, unload: 0, done: false,
+    kind, seed, from: 0, bottles, wreck, lamps: [], ...NO_TOWER, waters, clean: 0, seconds: 0, unload: 0, done: false,
     loads: kinds.map((kind, i) => {
       const a = turn + (i * Math.PI * 2) / kinds.length + (rnd() - 0.5) * 0.7, d = 13 + rnd() * 5;
       return { kind, at: 'sunk', to: 0, x: wreck.x + Math.sin(a) * d, z: wreck.z + Math.cos(a) * d, vx: 0, vz: 0, face: rnd() * 6, knocks: 0 };
@@ -75,37 +74,64 @@ export function newJob(seed: number, kind: JobKind = 'salvage', from = 0): Job {
   };
 }
 
+const NO_TOWER = { tower: -1, mirrors: [] as Mirror[], shining: false };
+/** Bottles to either side of the way from the harbour. */
+function strewn(to: Spot, rnd: () => number): Bottle[] {
+  const len = Math.hypot(to.x, to.z), bottles: Bottle[] = [];
+  for (let i = 0; i < 4; i++) {
+    const f = 0.24 + i * 0.19 + rnd() * 0.08, side = (i % 2 ? 1 : -1) * (12 + rnd() * 20), x = to.x * f + (to.z / len) * side, z = to.z * f - (to.x / len) * side;
+    if (ROCKS.every(r => Math.hypot(r.x - x, r.z - z) > r.r + 9)) bottles.push({ x, z, at: 'hidden', lit: 0 });
+  }
+  return bottles;
+}
+/** Take new parts to a dark lighthouse, climb it, set its mirrors and light it. The number also says which lighthouse. */
+function relight(seed: number, waters: number, rnd: () => number): Job {
+  const tower = towerOf(seed), to = towerPlace(tower);
+  return {
+    kind: 'relight', seed, from: 0, bottles: strewn(TOWERS[tower], rnd), wreck: null, lamps: [], tower, shining: false, waters, clean: 0, seconds: 0, unload: 0, done: false,
+    loads: (['lens', 'oil', 'gear'] as const).map(kind => ({ kind, at: 'quay', to, x: 0, z: 0, vx: 0, vz: 0, face: rnd() * 6, knocks: 0 })),
+    mirrors: [0, 1, 2].map(() => ({ a: 0, want: (rnd() < 0.5 ? -1 : 1) * (0.3 + rnd() * 0.6), set: false })),
+  };
+}
+export const towerOf = (seed: number) => Math.abs(seed) % TOWERS.length;
+
 /** A post round to three places, or three dark buoys to mend. */
-function shortJob(seed: number, kind: 'courier' | 'repair', from: number, rnd: () => number): Job {
-  const pick = <T>(all: T[]) => all.splice(Math.floor(rnd() * all.length), 1)[0], goods = [...LIGHT], places = PLACES.map((_, i) => i).filter(i => i !== from), buoys = BUOYS.map((_, i) => i);
+function shortJob(seed: number, kind: 'courier' | 'repair', from: number, waters: number, rnd: () => number): Job {
+  const pick = <T>(all: T[]) => all.splice(Math.floor(rnd() * all.length), 1)[0], goods = [...LIGHT], places = PLACES.map((_, i) => i).filter(i => i !== from && PLACES[i].tower === undefined && isOpen(PLACES[i], waters)), buoys = BUOYS.map((_, i) => i).filter(i => isOpen(BUOYS[i], waters));
+  // once the world has grown, the later stops are among those nearest to the one before, so a short job stays short
+  let last: Spot | null = null;
+  const next = (all: number[], at: (i: number) => Spot) => {
+    if (waters && last) { const p = last; all.sort((a, b) => Math.hypot(at(a).x - p.x, at(a).z - p.z) - Math.hypot(at(b).x - p.x, at(b).z - p.z)); }
+    const i = all.splice(Math.floor(rnd() * (waters && last ? Math.min(3, all.length) : all.length)), 1)[0]; last = at(i); return i;
+  };
   const post = kind === 'courier', three = [0, 1, 2];
-  const loads: Load[] = post ? three.map(() => ({ kind: pick(goods), at: 'quay', to: pick(places), x: 0, z: 0, vx: 0, vz: 0, face: rnd() * 6, knocks: 0 })) : [];
-  const lamps: Dark[] = post ? [] : three.map(() => pick(buoys)).sort((a, b) => Math.hypot(BUOYS[a].x, BUOYS[a].z) - Math.hypot(BUOYS[b].x, BUOYS[b].z)).map(buoy => ({ ...BUOYS[buoy], buoy, fix: 0 }));
+  const loads: Load[] = post ? three.map(() => ({ kind: pick(goods), at: 'quay', to: next(places, i => PLACES[i].dock), x: 0, z: 0, vx: 0, vz: 0, face: rnd() * 6, knocks: 0 })) : [];
+  const lamps: Dark[] = post ? [] : three.map(() => next(buoys, i => BUOYS[i])).sort((a, b) => Math.hypot(BUOYS[a].x, BUOYS[a].z) - Math.hypot(BUOYS[b].x, BUOYS[b].z)).map(buoy => ({ ...BUOYS[buoy], buoy, fix: 0 }));
   const stops: Spot[] = [PLACES[from].dock, ...(post ? loads.map(l => PLACES[l.to].dock) : lamps)], bottles: Bottle[] = [];
   for (let i = 0; i + 1 < stops.length; i++) {
     const a = stops[i], b = stops[i + 1], f = 0.35 + rnd() * 0.3, x = a.x + (b.x - a.x) * f + (rnd() - 0.5) * 30, z = a.z + (b.z - a.z) * f + (rnd() - 0.5) * 30;
     if (ROCKS.every(r => Math.hypot(r.x - x, r.z - z) > r.r + 9)) bottles.push({ x, z, at: 'hidden', lit: 0 });
   }
-  return { kind, seed, from, bottles, wreck: null, loads, lamps, clean: 0, seconds: 0, unload: 0, done: false };
+  return { kind, seed, from, bottles, wreck: null, loads, lamps, ...NO_TOWER, waters, clean: 0, seconds: 0, unload: 0, done: false };
 }
 /** The place whose quay or shore is nearest. */
-export const nearestPlace = (p: Spot) => PLACES.reduce((best, q, i) => (Math.hypot(q.dock.x - p.x, q.dock.z - p.z) < Math.hypot(PLACES[best].dock.x - p.x, PLACES[best].dock.z - p.z) ? i : best), 0);
+export const nearestPlace = (p: Spot, waters = 0) => PLACES.reduce((best, q, i) => (q.tower === undefined && isOpen(q, waters) && Math.hypot(q.dock.x - p.x, q.dock.z - p.z) < Math.hypot(PLACES[best].dock.x - p.x, PLACES[best].dock.z - p.z) ? i : best), 0);
 const docked = (b: Boat, place: number) => { const d = PLACES[place].dock; return Math.hypot(b.x - d.x, b.z - d.z) < d.r && Math.abs(b.u) < 1.5; };
 
-export const newSailor = (id: string, name = '', coat = 0, post: Post = 'walk'): Sailor => ({ id, name, coat, post, x: post === 'helm' ? HELM_SPOT.x : coat % 2 ? 0.8 : -0.8, z: post === 'helm' ? HELM_SPOT.z : -2.6 - (coat > 1 ? 0.6 : 0), face: 0, speed: 0, busy: 0 });
+export const newSailor = (id: string, name = '', coat = 0, post: Post = 'walk'): Sailor => ({ id, name, coat, post, x: post === 'helm' ? HELM_SPOT.x : coat % 2 ? 0.8 : -0.8, z: post === 'helm' ? HELM_SPOT.z : -2.6 - (coat > 1 ? 0.6 : 0), face: 0, speed: 0, skill: [0, 0, 0], busy: 0 });
 
 export function newGame(id = 'me'): Game {
   const boat = newBoat();
   const g: Game = {
     t: 0, boat, crew: [newSailor(id, '', 0, 'helm')], engine: { heat: 0, steam: 0 }, lamp: { x: 0, z: 26, on: false },
-    crane: { x: 0, z: -3.1, rope: ROPE_UP, moving: 'no', load: -1, px: 0, pz: 0, vx: 0, vz: 0 }, job: null, rocks: ROCKS, events: [],
+    crane: { x: 0, z: -3.1, rope: ROPE_UP, moving: 'no', load: -1, px: 0, pz: 0, vx: 0, vz: 0 }, job: null, lit: 0, rocks: ROCKS, events: [],
   };
   const tip = toWorld(boat, 0, TIP, -3.1); g.crane.px = tip.x; g.crane.pz = tip.z;
   return g;
 }
 export function startJob(g: Game, seed: number, kind: JobKind = 'salvage') {
-  for (const s of g.crew) if (s.post === 'mend') leave(g, s);
-  setJob(g, newJob(seed, kind, kind === 'courier' ? nearestPlace(g.boat) : 0));
+  for (const s of g.crew) if (s.post === 'mend') leave(g, s); else if (s.post === 'climb' || s.post === 'lens') comeAboard(s);
+  setJob(g, newJob(seed, kind, kind === 'courier' ? nearestPlace(g.boat, g.lit) : 0, g.lit));
   g.crane.load = -1; g.crane.moving = 'up';
 }
 export function setJob(g: Game, job: Job | null) { g.job = job; g.rocks = job?.wreck ? [...ROCKS, { ...job.wreck, r: WRECK_R }] : ROCKS; }
@@ -120,6 +146,16 @@ export const darkNear = (g: Game) => (g.job && !g.job.done && Math.abs(g.boat.u)
 /** The hammer's needle, 0…1 and back. */
 export const needle = (t: number) => { const p = (t / 1.7) % 1; return p < 0.5 ? p * 2 : 2 - p * 2; };
 export const GREEN = [0.36, 0.64] as const;
+/** In each trade the best of the crew counts, whoever stands there. */
+const best = (g: Game, trade: number) => Math.max(0, ...g.crew.map(s => s.skill[trade] ?? 0));
+export const greenOf = (g: Game) => (best(g, 1) >= 3 ? [0.29, 0.71] : GREEN);
+/** Everything is ashore and the boat lies at the lighthouse. */
+export const atTower = (g: Game) => !!g.job && g.job.tower >= 0 && !g.job.done && g.job.loads.every(l => l.at === 'home') && docked(g.boat, towerPlace(g.job.tower));
+/** How brightly a mirror throws the light, 0…1. */
+export const bright = (m: Mirror) => { const d = Math.abs(m.a - m.want); return 0.5 * (1 - d / 2) + 0.5 * Math.exp(-((d / 0.12) ** 2)); };
+export const BRIGHT = 0.64, PERFECT = 0.9;
+const freeMirror = (g: Game) => g.job!.mirrors.findIndex((m, i) => !m.set && !g.crew.some(s => s.post === 'lens' && s.x === i));
+const CLIMB = 1 / 24;
 const MENDERS = [-2.4, -3.1, -1.7, 2.3];
 export const manned = (g: Game, post: Station) => g.crew.find(s => s.post === post);
 const SPOTS: [Station, Action, Spot][] = [['helm', 'steer', HELM_SPOT], ['winch', 'crane', WINCH_SPOT], ['engine', 'engine', ENGINE_SPOT], ['lamp', 'lamp', LAMP_SPOT]];
@@ -128,14 +164,16 @@ const SPOTS: [Station, Action, Spot][] = [['helm', 'steer', HELM_SPOT], ['winch'
 export function action(g: Game, id = g.crew[0].id, reach = 0.75): Action {
   const s = sailor(g, id);
   if (!s) return null;
-  if (s.post === 'helm') return darkNear(g) >= 0 ? 'mend' : 'walk';
+  if (s.post === 'helm') return darkNear(g) >= 0 ? 'mend' : atTower(g) && !g.job!.shining ? 'climb' : 'walk';
+  if (s.post === 'climb') return s.z < 1 || !g.job || g.job.shining ? null : g.job.mirrors.every(m => m.set) ? 'ignite' : freeMirror(g) >= 0 ? 'tune' : null;
+  if (s.post === 'lens') return 'lock';
   if (s.post === 'lamp') return 'walk';
   if (s.post === 'mend') return s.busy > 0 || darkNear(g) < 0 ? null : 'strike';
   if (s.post === 'winch') return g.crane.moving === 'down' ? 'raise' : g.crane.moving === 'up' ? null : 'lower';
   if (s.post === 'engine') return g.engine.steam > 0 ? null : 'stoke';
   let best: Action = null, d = reach;
   for (const [post, name, spot] of SPOTS) if (near(s, spot) < d && !manned(g, post)) { best = name; d = near(s, spot); }
-  return best ?? (darkNear(g) >= 0 ? 'mend' : null);
+  return best ?? (darkNear(g) >= 0 ? 'mend' : atTower(g) && !g.job!.shining ? 'climb' : null);
 }
 /** Carry out a press if it still makes sense: two players can reach for the same station at once. */
 export function act(g: Game, id = g.crew[0].id, press: Press | null = action(g, id)) {
@@ -143,7 +181,7 @@ export function act(g: Game, id = g.crew[0].id, press: Press | null = action(g, 
   if (!s || !press) return;
   if (press.startsWith('job:')) { // the first to choose decides; a job under way is changed only by someone alone
     const [, kind, n] = press.split(':'), seed = Number(n);
-    if (KINDS.includes(kind as JobKind) && Number.isSafeInteger(seed) && (!g.job || g.job.done || g.crew.length === 1)) { startJob(g, seed, kind as JobKind); g.events.push({ is: 'job' }); }
+    if (KINDS.includes(kind as JobKind) && Number.isSafeInteger(seed) && !(kind === 'relight' && (g.lit >> towerOf(seed)) & 1) && (!g.job || g.job.done || g.crew.length === 1)) { startJob(g, seed, kind as JobKind); g.events.push({ is: 'job' }); }
     return;
   }
   if (press === 'leave') { leave(g, s); return; }
@@ -153,25 +191,39 @@ export function act(g: Game, id = g.crew[0].id, press: Press | null = action(g, 
   else if (press === 'raise') g.crane.moving = 'up';
   else if (press === 'stoke') {
     g.engine.heat += 0.16; g.events.push({ is: 'stoke' });
-    if (g.engine.heat > 1) { g.engine.heat = 0.25; g.engine.steam = 5; g.events.push({ is: 'steam' }); }
+    if (g.engine.heat > 1) { g.engine.heat = 0.25; g.engine.steam = best(g, 2) >= 2 ? 2.5 : 5; g.events.push({ is: 'steam' }); }
   } else if (press === 'mend') {
     const l = g.job!.lamps[darkNear(g)], side = toBoat(g.boat, l.x, g.boat.y, l.z).x < 0 ? -1 : 1;
     s.post = 'mend'; s.x = side * 1.15; s.z = MENDERS[s.coat % 4]; s.speed = 0; s.busy = 0; s.face = (side * Math.PI) / 2;
   } else if (press === 'strike') {
-    const i = darkNear(g), l = g.job!.lamps[i], n = needle(g.t), good = n > GREEN[0] && n < GREEN[1];
+    const i = darkNear(g), l = g.job!.lamps[i], n = needle(g.t), green = greenOf(g), good = n > green[0] && n < green[1];
     l.fix = Math.min(1, l.fix + (good ? 0.17 : 0.06)); if (l.fix > 0.995) l.fix = 1; s.busy = good ? 0.35 : 0.8; if (good) g.job!.clean++;
     g.events.push({ is: 'strike', lamp: i, good });
     if (l.fix === 1) { // done here: straight back to the wheel, if nobody has it
       g.events.push({ is: 'mended', lamp: i });
       for (const q of g.crew) if (q.post === 'mend') { q.post = 'walk'; if (q === s && !manned(g, 'helm')) Object.assign(q, { post: 'helm', ...HELM_SPOT, face: 0 }); }
     }
+  } else if (press === 'climb') Object.assign(s, { post: 'climb', x: 0, z: 0, speed: 0 });
+  else if (press === 'tune') Object.assign(s, { post: 'lens', x: freeMirror(g), z: 1, speed: 0 });
+  else if (press === 'lock') {
+    const j = g.job!, m = j.mirrors[s.x], b = bright(m), good = b >= PERFECT;
+    if (b < BRIGHT) { g.events.push({ is: 'dim' }); return; }
+    m.set = true; if (good) j.clean++; Object.assign(s, { post: 'climb', x: 0, z: 1 }); g.events.push({ is: 'lock', mirror: j.mirrors.indexOf(m), good });
+  } else if (press === 'ignite') {
+    const j = g.job!; j.shining = true; j.unload = SHOW; g.lit |= 1 << j.tower; g.events.push({ is: 'light', tower: j.tower });
   } else {
     const [post, , spot] = SPOTS.find(q => q[1] === press)!;
     s.post = post; s.x = spot.x; s.z = spot.z; s.speed = 0; s.face = post === 'winch' ? -2.2 : post === 'engine' ? Math.PI / 2 : 0;
   }
 }
+/** Seconds to watch the light before the pay. */
+export const SHOW = 8;
+/** From the lighthouse straight back to the deck. */
+function comeAboard(s: Sailor) { const { x, z } = newSailor('', '', s.coat); Object.assign(s, { post: 'walk', x, z, speed: 0 }); }
 /** Step back from a station and walk. */
 export function leave(g: Game, s: Sailor) {
+  if (s.post === 'lens') { Object.assign(s, { post: 'climb', x: 0, z: 1 }); return; }
+  if (s.post === 'climb') { comeAboard(s); return; }
   if (s.post === 'helm') s.face = Math.PI;
   if (s.post === 'winch' && g.crane.moving === 'down') g.crane.moving = 'up';
   s.post = 'walk'; s.speed = 0;
@@ -187,8 +239,8 @@ export function nearestSunk(g: Game): { i: number; d: number } {
   return { i, d };
 }
 
-/** How hard the engine pushes: a well stoked fire adds up to 70%, steam everywhere costs half. */
-export const gain = (g: Game) => (g.engine.steam > 0 ? 0.5 : 1 + 0.7 * g.engine.heat);
+/** How hard the engine pushes: a well stoked fire adds up to 70% (90% with skill), steam everywhere costs half. */
+export const gain = (g: Game) => (g.engine.steam > 0 ? 0.5 : 1 + (best(g, 2) >= 3 ? 0.9 : 0.7) * g.engine.heat);
 const NO_MOVE = { x: 0, y: 0 }, NO_STEER: Input = { throttle: 0, steer: 0 };
 
 /**
@@ -207,7 +259,7 @@ export function stepGame(g: Game, orders: Orders) {
   for (const l of loads) if (l.at === 'deck') weigh(GOODS[l.kind].mass, l.x, l.z);
   if (c.load >= 0) weigh(GOODS[loads[c.load].kind].mass * (hookY(g) < heightAt(c.px, c.pz, g.t) ? 0.45 : 1), c.x, c.z);
   const steer = at('helm')?.steer ?? NO_STEER, e = g.engine;
-  e.steam = Math.max(0, e.steam - dt); e.heat = Math.max(0, e.heat - 0.05 * dt);
+  e.steam = Math.max(0, e.steam - dt); e.heat = Math.max(0, e.heat - (best(g, 2) >= 1 ? 0.033 : 0.05) * dt);
   // anchored with nobody at the wheel, or while the wheel is left alone so the crane can work
   const u0 = b.u, held = !manned(g, 'helm') || (!!manned(g, 'winch') && !steer.throttle && !steer.steer);
   if (held) { // the way comes off quickly, and the crew hauls the boat alongside anything close by
@@ -219,7 +271,7 @@ export function stepGame(g: Game, orders: Orders) {
       if (off > 0.25) { const s = Math.min(1.1, off) * dt / off, h = b.heading; b.x += (ex * Math.cos(h) + ez * Math.sin(h)) * s; b.z += (-ex * Math.sin(h) + ez * Math.cos(h)) * s; }
     }
   }
-  const hit = stepBoat(b, steer, g.t, g.rocks, trim, gain(g));
+  const hit = stepBoat(b, steer, g.t, g.rocks, trim, gain(g), { turn: best(g, 0) >= 1 ? 1.18 : 1, brake: best(g, 0) >= 2 ? 1.6 : 1 });
   if (hit > 1.2) g.events.push({ is: 'hit', force: hit });
 
   for (const s of g.crew) stepSailor(g, s, orders[s.id]?.move ?? NO_MOVE);
@@ -228,10 +280,10 @@ export function stepGame(g: Game, orders: Orders) {
 
   // --- cargo on deck: friction holds it until the boat leans or turns too hard
   const ax = -G * Math.sin(b.roll) - b.u * b.yaw, az = G * Math.sin(b.pitch) - (hit > 0 ? 0 : (b.u - u0) / dt), pull = Math.hypot(ax, az);
-  const deck = loads.filter(l => l.at === 'deck');
+  const deck = loads.filter(l => l.at === 'deck'), hold = GRIP * (best(g, 0) >= 3 ? 1.25 : 1);
   for (const l of deck) {
     if (hit > 2) l.vz += hit * 0.35;
-    if (pull > GRIP * G) { const f = (1 - (GRIP * 0.8 * G) / pull) * dt; l.vx += ax * f; l.vz += az * f; }
+    if (pull > hold * G) { const f = (1 - (hold * 0.8 * G) / pull) * dt; l.vx += ax * f; l.vz += az * f; }
     else { const v = Math.hypot(l.vx, l.vz), k = v > 0 ? Math.max(0, v - 5 * dt) / v : 0; l.vx *= k; l.vz *= k; }
     l.x += l.vx * dt; l.z += l.vz * dt;
   }
@@ -277,6 +329,8 @@ function stepLamp(g: Game, move: { x: number; y: number }) {
 
 function stepSailor(g: Game, s: Sailor, move: { x: number; y: number }) {
   s.busy = Math.max(0, s.busy - STEP);
+  if (s.post === 'climb') { s.speed = Math.abs(move.y) * 2; s.z = clamp(s.z + move.y * CLIMB * STEP, 0, 1); if (s.z > 0.9995) s.z = 1; return; }
+  if (s.post === 'lens') { const m = g.job?.mirrors[s.x]; if (m && !m.set) m.a = clamp(m.a + move.x * 0.5 * STEP, -1, 1); s.speed = 0; return; }
   if (s.post !== 'walk') { s.speed = 0; return; }
   const len = Math.min(1, Math.hypot(move.x, move.y));
   s.speed += (len * WALK - s.speed) * (1 - Math.exp(-STEP * 12));
@@ -300,7 +354,7 @@ function stepCrane(g: Game, move: { x: number; y: number }) {
   // the boom moves only with the hook up, like a claw machine
   const worked = !!manned(g, 'winch');
   if (worked && c.moving === 'no') {
-    const v = (held ? 1.7 : 2.4) * dt; c.x -= move.x * v; c.z += move.y * v;
+    const v = (held ? 1.7 : 2.4) * (best(g, 1) >= 1 ? 1.25 : 1) * dt; c.x -= move.x * v; c.z += move.y * v;
   } else if (!worked && !held && c.moving === 'no') { // stow it over the stern
     c.x += (0 - c.x) * dt * 1.5; c.z += (-3.1 - c.z) * dt * 1.5;
   }
@@ -316,7 +370,7 @@ function stepCrane(g: Game, move: { x: number; y: number }) {
   if (s > most) { c.px = tip.x + (sx / s) * most; c.pz = tip.z + (sz / s) * most; c.vx = (b.u * Math.sin(b.heading)); c.vz = (b.u * Math.cos(b.heading)); }
 
   if (c.moving === 'up') {
-    c.rope -= (1.9 / (1 + 0.3 * (goods?.mass ?? 0))) * dt;
+    c.rope -= ((best(g, 1) >= 1 ? 2.4 : 1.9) / (1 + 0.3 * (goods?.mass ?? 0))) * dt;
     if (c.rope <= ROPE_UP) { c.rope = ROPE_UP; c.moving = 'no'; }
     return;
   }
@@ -337,7 +391,7 @@ function stepCrane(g: Game, move: { x: number; y: number }) {
   for (const [i, l] of loads.entries()) {
     if (l.at !== 'sunk' && l.at !== 'deck') continue;
     const q = l.at === 'sunk' ? { x: l.x, y: sunkY(l, g.t), z: l.z } : toWorld(b, l.x, DECK + GOODS[l.kind].h, l.z);
-    const gx = q.x - c.px, gz = q.z - c.pz, d = Math.hypot(gx, gz), catchR = GOODS[l.kind].r + 0.5;
+    const gx = q.x - c.px, gz = q.z - c.pz, d = Math.hypot(gx, gz), catchR = GOODS[l.kind].r + (best(g, 1) >= 2 ? 0.8 : 0.5);
     if (d < catchR + 0.4 && y - q.y < 2) { c.px += gx * dt * 4; c.pz += gz * dt * 4; } // a friendly magnet
     if (d < catchR && y <= q.y + 0.1) {
       if (l.at === 'deck') l.face += b.heading;
@@ -357,31 +411,37 @@ function stepJob(g: Game, j: Job) {
   if (!j.unload && wait >= 0 && docked(b, j.from)) {
     const l = j.loads[wait], [x, z] = STOW[wait]; Object.assign(l, { at: 'deck', x, z, vx: 0, vz: 0 }); keepOnDeck(l, GOODS[l.kind].r); j.unload = 0.75; g.events.push({ is: 'stowed', load: wait });
   } else if (!j.unload && aboard >= 0) { j.loads[aboard].at = 'home'; j.unload = 0.75; g.events.push({ is: 'home', load: aboard }); }
-  if (j.loads.every(l => l.at === 'home') && j.lamps.every(l => l.fix === 1) && !j.unload) { j.done = true; g.events.push({ is: 'done' }); }
+  if (j.loads.every(l => l.at === 'home') && j.lamps.every(l => l.fix === 1) && (j.tower < 0 || j.shining) && !j.unload) {
+    j.done = true;
+    for (const s of g.crew) if (s.post === 'climb' || s.post === 'lens') { comeAboard(s); if (!manned(g, 'helm')) Object.assign(s, { post: 'helm', ...HELM_SPOT, face: 0 }); }
+    g.events.push({ is: 'done' }); }
 }
 
 /** What a load pays: carrying the post is quicker work than raising it. */
 export const fee = (j: Job, l: Load) => Math.round(worth(l) * (j.kind === 'courier' ? 0.6 : 1));
-export const LAMP_PAY = 40, CLEAN_PAY = 3;
+export const LAMP_PAY = 40, CLEAN_PAY = 3, LIGHT_PAY = 300, MIRROR_PAY = 20;
 export interface Line { name: string; note: string; coins: number }
 /** The pay slip, line by line. */
 export function slip(j: Job): Line[] {
   const all: Line[] = j.loads.filter(l => l.at === 'home').map(l => ({ name: GOODS[l.kind].name, note: l.knocks ? `${l.knocks} ${l.knocks > 1 ? 'knocks' : 'knock'}` : 'Perfect condition', coins: fee(j, l) }));
   const lit = j.lamps.filter(l => l.fix === 1).length;
   if (lit) all.push({ name: 'Buoys lit again', note: `${lit} of ${j.lamps.length}`, coins: lit * LAMP_PAY });
-  if (j.clean) all.push({ name: 'Clean hits', note: `${j.clean} in the green`, coins: j.clean * CLEAN_PAY });
+  if (j.shining) all.push({ name: `The light of ${TOWERS[j.tower].name}`, note: 'It shines for good', coins: LIGHT_PAY });
+  if (j.clean && j.tower >= 0) all.push({ name: 'Perfect mirrors', note: `${j.clean} of 3`, coins: j.clean * MIRROR_PAY });
+  else if (j.clean) all.push({ name: 'Clean hits', note: `${j.clean} in the green`, coins: j.clean * CLEAN_PAY });
   if (bonus(j)) all.push({ name: 'Messages in bottles', note: 'Found at sea', coins: bonus(j) });
   return all;
 }
 export const pay = (j: Job) => slip(j).reduce((s, l) => s + l.coins, 0);
 /** Not one knock, or nearly every hit clean. */
-export const flawless = (j: Job) => (j.lamps.length ? j.clean >= j.lamps.length * 5 : j.loads.every(l => !l.knocks));
+export const flawless = (j: Job) => (j.lamps.length ? j.clean >= j.lamps.length * 5 : j.clean >= j.mirrors.length && j.loads.every(l => !l.knocks));
 /** Where the whole crew should head next: what the tall beam marks. */
 export function heading(g: Game): Spot | null {
   const j = g.job, b = g.boat; if (!j || j.done) return null;
   const nearest = (all: Spot[]) => all.reduce<Spot | null>((a, q) => (!a || Math.hypot(q.x - b.x, q.z - b.z) < Math.hypot(a.x - b.x, a.z - b.z) ? q : a), null);
   if (j.lamps.length) return nearest(j.lamps.filter(l => l.fix < 1));
   if (j.loads.some(l => l.at === 'quay')) return PLACES[j.from].dock;
+  if (j.tower >= 0 && j.loads.every(l => l.at === 'home')) return PLACES[towerPlace(j.tower)].dock;
   const n = nearestSunk(g); if (n.i >= 0) return j.wreck && Math.hypot(b.x - j.wreck.x, b.z - j.wreck.z) > 45 && n.d > 45 ? j.wreck : { x: j.loads[n.i].x, z: j.loads[n.i].z };
   return nearest(j.loads.filter(l => l.at === 'deck').map(l => PLACES[l.to].dock));
 }
@@ -394,12 +454,21 @@ export function guide(g: Game, id = g.crew[0].id): Guide {
   if (!j || j.done) return { text: 'No job. Sail as you like', to: null };
   const goal = heading(g);
   if (me === 'mend') return { text: 'Hit when the needle is in the green', to: null };
+  if (me === 'climb' || me === 'lens') {
+    const s = sailor(g, id)!, left = j.mirrors.filter(m => !m.set).length;
+    if (me === 'lens') return { text: bright(j.mirrors[s.x]) >= BRIGHT ? 'Bright! Lock it' : 'Turn left or right until it is bright', to: null };
+    return { text: j.shining ? 'It shines again!' : s.z < 1 ? 'Push up to climb' : !left ? 'All set. Light it!' : freeMirror(g) >= 0 ? `Set the mirrors: ${left} to go` : 'Your friends set the mirrors', to: null };
+  }
+  if (j.tower >= 0 && j.loads.every(l => l.at === 'home') && me !== 'engine' && me !== 'lamp') {
+    if (j.shining) return { text: 'It shines again!', to: null };
+    return atTower(g) ? { text: me === 'helm' ? 'Tap Climb to go up the tower' : 'Step away from the stations, then Climb', to: null } : { text: `Stop close to ${TOWERS[j.tower].name}`, to: goal };
+  }
   if (j.lamps.length && me !== 'engine' && me !== 'lamp') {
     const d = goal ? Math.hypot(goal.x - b.x, goal.z - b.z) : 0;
     if (darkNear(g) >= 0) return { text: me === 'helm' ? 'Tap Repair to fix the lamp' : 'Step away from the stations, then Repair', to: goal };
     return { text: me !== 'helm' ? (helm ? 'Stoke, or take the light' : 'Go to the wheel to sail') : d < 25 ? 'Stop beside the dark buoy' : 'Sail to the dark buoy', to: goal };
   }
-  if (j.loads.some(l => l.at === 'quay') && me !== 'engine' && me !== 'lamp') return { text: docked(b, j.from) ? 'Hold still, the post is coming aboard' : `Fetch the post at ${PLACES[j.from].name}`, to: docked(b, j.from) ? null : goal };
+  if (j.loads.some(l => l.at === 'quay') && me !== 'engine' && me !== 'lamp') return { text: docked(b, j.from) ? 'Hold still, it is coming aboard' : `Fetch ${j.tower >= 0 ? 'the parts' : 'the post'} at ${PLACES[j.from].name}`, to: docked(b, j.from) ? null : goal };
   const left = j.loads.filter(l => l.at === 'sunk').length, aboard = j.loads.filter(l => l.at === 'deck').length;
   const n = nearestSunk(g), glow = n.i >= 0 ? { x: j.loads[n.i].x, z: j.loads[n.i].z } : null;
   const homeward = !left && aboard > 0 && g.crane.load < 0, to = homeward || !glow ? goal : glow, stop = PLACES.find(p => p.dock === to);

@@ -4,12 +4,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Kind } from '../sim/cargo';
 import { CRANE, DECK, LAMP, RIBS } from '../sim/deck';
 import { TIP } from '../sim/game';
-import { BUOYS, HARBOUR, ISLES, LIGHTHOUSE, PIER } from '../sim/world';
+import { BUOYS, HARBOUR, ISLES, PIER } from '../sim/world';
 import { FINDS, type Wear } from '../career';
 
 type V3 = [number, number, number];
 /** One painted part, ready to be merged with others into a single draw call. */
-function part(geo: THREE.BufferGeometry, color: string, at: V3 = [0, 0, 0], rot: V3 = [0, 0, 0], scale: V3 = [1, 1, 1]): THREE.BufferGeometry {
+export function part(geo: THREE.BufferGeometry, color: string, at: V3 = [0, 0, 0], rot: V3 = [0, 0, 0], scale: V3 = [1, 1, 1]): THREE.BufferGeometry {
   const g = geo.index ? geo.toNonIndexed() : geo.clone();
   for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k);
   g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...scale)));
@@ -19,10 +19,10 @@ function part(geo: THREE.BufferGeometry, color: string, at: V3 = [0, 0, 0], rot:
   g.computeVertexNormals();
   return g;
 }
-const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
-const tube = (r1: number, r2: number, h: number, s = 10) => new THREE.CylinderGeometry(r1, r2, h, s);
+export const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
+export const tube = (r1: number, r2: number, h: number, s = 10) => new THREE.CylinderGeometry(r1, r2, h, s);
 const paint = (rough = 0.65) => new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: rough, side: THREE.DoubleSide });
-function solid(parts: THREE.BufferGeometry[], shadow = true): THREE.Mesh {
+export function solid(parts: THREE.BufferGeometry[], shadow = true): THREE.Mesh {
   const m = new THREE.Mesh(mergeGeometries(parts), paint());
   m.castShadow = m.receiveShadow = shadow;
   return m;
@@ -187,7 +187,7 @@ export function makeIsles(): THREE.Object3D {
   ISLES.forEach(({ x, z, r }, i) => {
     const s = shelf(i), turn = Math.atan2(-x, -z), at = (a: number, d: number): [number, number] => [x + Math.sin(turn + a) * d, z + Math.cos(turn + a) * d], [hx, hz] = at(0.5, r * 0.22);
     p.push(part(tube(r * 0.92, r * 1.05, 4, 13), '#6d6761', [x, -0.4, z], [0, i, 0]), part(tube(r * 0.86, r * 0.94, 0.5, 13), '#e2cf9f', [x, 1.5, z], [0, i, 0]), part(tube(r * 0.42, r * 0.66, 1.5, 10), '#6f8f54', [at(Math.PI, r * 0.16)[0], 2.4, at(Math.PI, r * 0.16)[1]]),
-      part(box(3.6, 2.8, 3.2), walls[i], [hx, 4.3, hz], [0, turn, 0]), part(new THREE.ConeGeometry(3, 1.9, 4), roofs[i], [hx, 6.6, hz], [0, turn + Math.PI / 4, 0]), part(box(2.6, 0.2, 5.5), '#94683f', [s.x - Math.sin(turn + Math.PI) * 3, 1.5, s.z - Math.cos(turn + Math.PI) * 3], [0, turn, 0]));
+      part(box(3.6, 2.8, 3.2), walls[i % 4], [hx, 4.3, hz], [0, turn, 0]), part(new THREE.ConeGeometry(3, 1.9, 4), roofs[i % 4], [hx, 6.6, hz], [0, turn + Math.PI / 4, 0]), part(box(2.6, 0.2, 5.5), '#94683f', [s.x - Math.sin(turn + Math.PI) * 3, 1.5, s.z - Math.cos(turn + Math.PI) * 3], [0, turn, 0]));
     const [dx, dz] = [Math.sin(turn), Math.cos(turn)]; lit.push(part(box(0.9, 0.9, 0.1), '#ffffff', [hx + dx * 1.63 + dz * 0.8, 4.5, hz + dz * 1.63 - dx * 0.8], [0, turn, 0])); p.push(part(box(0.8, 1.6, 0.1), '#5b3a26', [hx + dx * 1.63 - dz * 0.7, 3.8, hz + dz * 1.63 + dx * 0.7], [0, turn, 0]));
     for (const a of i === 2 ? [2.4] : [2.2, 3.1, 4.0]) { const [tx, tz] = at(a, r * 0.5); p.push(part(tube(0.14, 0.2, 1.6, 6), '#6b4630', [tx, 3.4, tz]), part(new THREE.ConeGeometry(1.2, 3.2, 7), '#4f7a4a', [tx, 5.4, tz]), part(new THREE.ConeGeometry(0.85, 2.2, 7), '#5f8a55', [tx, 6.7, tz])); }
     // something of its own: puffins, a kettle, goats, a biscuit
@@ -196,37 +196,12 @@ export function makeIsles(): THREE.Object3D {
     if (i === 1) p.push(part(new THREE.SphereGeometry(1.2, 12, 9), '#8c98a3', [ox, y + 1, oz], [0, 0, 0], [1, 0.85, 1]), part(tube(0.12, 0.26, 1.2, 7), '#8c98a3', [ox + 1.3, y + 1.3, oz], [0, 0, -0.8]), part(new THREE.TorusGeometry(0.75, 0.1, 6, 14, Math.PI), '#2b2f36', [ox, y + 1.8, oz]), part(new THREE.SphereGeometry(0.2, 7, 6), '#2b2f36', [ox, y + 2.1, oz]));
     if (i === 2) for (const k of [0, 1]) { const [a, b] = at(-1.2 + k * 0.6, r * 0.62); p.push(part(box(0.55, 0.6, 1.1), '#f3eee2', [a, y + 0.8, b], [0, k * 1.4, 0]), part(box(0.34, 0.4, 0.5), '#f3eee2', [a + Math.sin(k * 1.4) * 0.75, y + 1.25, b + Math.cos(k * 1.4) * 0.75], [0, k * 1.4, 0]), part(new THREE.ConeGeometry(0.07, 0.4, 5), '#7b6a58', [a + Math.sin(k * 1.4) * 0.65, y + 1.6, b + Math.cos(k * 1.4) * 0.65]), ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([u, v]) => part(box(0.12, 0.55, 0.12), '#d9d0bd', [a + u * 0.2, y + 0.27, b + v * 0.32]))); }
     if (i === 3) { p.push(part(tube(1.5, 1.5, 0.45, 18), '#c98f4e', [ox, y + 1.4, oz], [Math.PI / 2 - 0.25, 0, -turn])); for (let k = 0; k < 6; k++) p.push(part(new THREE.SphereGeometry(0.16, 6, 5), '#5b3a26', [ox + Math.cos(k * 1.05) * 0.85 * dz + dx * 0.24, y + 1.4 + Math.sin(k * 1.05) * 0.85, oz - Math.cos(k * 1.05) * 0.85 * dx + dz * 0.24])); }
+    if (i === 4) p.push(part(tube(0.55, 0.55, 2.2, 9), '#c8452f', [ox, y + 1.7, oz]), part(tube(0.57, 0.57, 0.4, 9), '#f6eedd', [ox, y + 2.2, oz]), part(tube(0.62, 0.62, 0.35, 9), '#f6eedd', [ox, y + 2.8, oz]), part(new THREE.SphereGeometry(0.6, 9, 7), '#c8452f', [ox + dx * 0.5, y + 0.55, oz + dz * 0.5], [0, turn, 0], [1, 0.9, 1.9]));
+    if (i === 5) p.push(part(new THREE.SphereGeometry(1.2, 12, 9), '#f5d53c', [ox, y + 1.1, oz], [0, 0, 0], [1.3, 1, 1]), part(new THREE.ConeGeometry(0.35, 0.6, 8), '#f5d53c', [ox + 1.65, y + 1.1, oz], [0, 0, -Math.PI / 2]), part(new THREE.SphereGeometry(0.4, 7, 5), '#4f7a4a', [ox - 1.4, y + 1.7, oz], [0, 0, 0.6], [1.5, 0.25, 0.7]));
+    if (i === 6) p.push(part(new THREE.SphereGeometry(1.25, 12, 9), '#f3e9ea', [ox, y + 0.8, oz]), part(new THREE.SphereGeometry(1.27, 12, 6, 0, 7, 0, 1.4), '#a8538f', [ox, y + 0.8, oz]), ...[-0.5, 0, 0.5].map(q => part(new THREE.ConeGeometry(0.25, 1.6, 5), '#5f8a55', [ox + q * 0.8, y + 2.7, oz], [0, 0, -q])));
+    if (i === 7) p.push(part(box(2, 0.12, 0.6), '#94683f', [ox, y + 0.6, oz], [0, turn, 0]), part(box(2, 0.7, 0.1), '#94683f', [ox - dx * 0.32, y + 1.05, oz - dz * 0.32], [0, turn, 0]), part(new THREE.SphereGeometry(0.4, 9, 7), '#8c98a3', [ox, y + 0.9, oz], [0, turn, 0], [1.5, 0.75, 0.9]));
   });
   const g = new THREE.Group(); g.add(solid(p, false), new THREE.Mesh(mergeGeometries(lit), new THREE.MeshBasicMaterial({ color: '#ffd08a' }))); return g;
-}
-
-export function makeLighthouse(): THREE.Object3D {
-  const rock = (r: number, seed: number) => {
-    const g = new THREE.IcosahedronGeometry(r, 2), a = g.attributes.position;
-    for (let i = 0; i < a.count; i++) {
-      const x = a.getX(i), y = a.getY(i), z = a.getZ(i);
-      const n = 1 + 0.16 * Math.sin(x * 0.45 + seed) * Math.cos(z * 0.5 + seed * 2) + 0.09 * Math.sin(y * 0.9 + x * 0.7 + seed);
-      a.setXYZ(i, x * n, y * n, z * n);
-    }
-    return g;
-  };
-  const p = [
-    part(rock(23, 1), '#4d4a55', [0, -6, 0], [0, 0, 0], [1, 0.62, 1]), part(rock(15, 4), '#5b5761', [-3, 1, 2], [0, 1, 0], [1, 0.6, 0.9]),
-    part(rock(8, 7), '#454250', [13, 0, -9]), part(rock(6, 2), '#514d59', [-15, 0, -10]), part(rock(11, 9), '#5f7a4d', [-3, 5.6, 2], [0, 2, 0], [1, 0.42, 0.9]),
-  ];
-  const y0 = 8, H = 24;
-  for (let i = 0; i < 6; i++) {
-    const a = 3.5 - i * 0.24;
-    p.push(part(tube(a - 0.24, a, H / 6, 14), i % 2 ? '#a9433a' : '#d8cfc0', [-3, y0 + H / 12 + (i * H) / 6, 2]));
-  }
-  p.push(
-    part(tube(3.1, 2.6, 0.7, 14), '#33363e', [-3, y0 + H + 0.35, 2]), part(tube(1.5, 1.5, 2.8, 10), '#20262f', [-3, y0 + H + 2.1, 2]),
-    part(new THREE.ConeGeometry(2.3, 2.2, 10), '#7d342e', [-3, y0 + H + 4.6, 2]), part(box(1.4, 2.6, 0.5), '#3a2a22', [-3, y0 + 1.4, -1.4]),
-    part(box(6, 3.4, 5), '#c9c0b2', [6, y0 + 0.6, 3]), part(new THREE.ConeGeometry(4.6, 2.6, 4), '#6d3a33', [6, y0 + 3.6, 3], [0, Math.PI / 4, 0]),
-  );
-  const m = solid(p, false);
-  m.position.set(LIGHTHOUSE.x, 0, LIGHTHOUSE.z);
-  return m;
 }
 
 // ---------------------------------------------------------------- crane, sailor, cargo
@@ -255,7 +230,7 @@ function hat(n: number, coat: string): THREE.BufferGeometry[] {
   if (n === 1) return [part(tube(0.15, 0.18, 0.13, 12), '#e8c878', [0, 1.25, 0]), part(tube(0.34, 0.36, 0.03, 14), '#dcb964', [0, 1.18, 0]), part(tube(0.183, 0.186, 0.045, 12), '#c8452f', [0, 1.215, 0])];
   if (n === 2) return [cap('#2f6f9f'), part(tube(0.195, 0.195, 0.07, 12), '#f3f6f8', [0, 1.14, 0]), ball(0.075, '#f3f6f8', [0, 1.35, 0])];
   if (n === 3) return [part(tube(0.17, 0.17, 0.16, 12), '#ffffff', [0, 1.22, 0]), ball(0.15, '#ffffff', [0.07, 1.36, 0.02]), ball(0.15, '#ffffff', [-0.08, 1.36, 0.03]), ball(0.15, '#f4f4f4', [0, 1.37, -0.08])];
-  if (n >= 4) { const top = n === 4 ? '#f7f3ea' : '#1f3550'; return [part(tube(0.24, 0.19, 0.09, 14), top, [0, 1.25, 0]), part(tube(0.185, 0.185, 0.06, 12), '#1c2026', [0, 1.18, 0]), part(tube(0.17, 0.17, 0.02, 12), '#1c2026', [0, 1.155, 0.1]), ball(0.035, '#e8b84a', [0, 1.21, 0.185]), ...(n > 4 ? [part(tube(0.243, 0.243, 0.025, 14), '#e8b84a', [0, 1.285, 0])] : [])]; }
+  if (n >= 4) { const top = n === 4 ? '#f7f3ea' : n === 5 ? '#1f3550' : '#7a2f3a'; return [part(tube(0.24, 0.19, 0.09, 14), top, [0, 1.25, 0]), part(tube(0.185, 0.185, 0.06, 12), '#1c2026', [0, 1.18, 0]), part(tube(0.17, 0.17, 0.02, 12), '#1c2026', [0, 1.155, 0.1]), ball(0.035, '#e8b84a', [0, 1.21, 0.185]), ...(n > 4 ? [part(tube(0.243, 0.243, 0.025, 14), '#e8b84a', [0, 1.285, 0])] : [])]; }
   return [part(new THREE.SphereGeometry(0.185, 10, 6, 0, 7, 0, 1.45), coat, [0, 1.12, -0.01]), part(tube(0.2, 0.29, 0.05, 12), coat, [0, 1.13, -0.04])];
 }
 /** A small sailor in a yellow raincoat. */
@@ -313,6 +288,14 @@ export function makeGoods(kind: Kind): THREE.Mesh {
   } else if (kind === 'gramophone') {
     p.push(part(box(0.56, 0.3, 0.56), wood, [0, 0.15, 0]), part(box(0.6, 0.05, 0.6), '#6f4526', [0, 0.32, 0]), part(tube(0.2, 0.2, 0.03, 14), dark, [0, 0.36, 0]), part(tube(0.03, 0.03, 0.35, 6), gold, [0, 0.5, 0.2]),
       part(new THREE.ConeGeometry(0.3, 0.45, 10, 1, true), gold, [0, 0.76, 0.0], [1.0, 0, 0]));
+  } else if (kind === 'lens') {
+    p.push(part(tube(0.36, 0.4, 0.14, 12), wood, [0, 0.07, 0]), part(new THREE.SphereGeometry(0.34, 12, 9), '#cdefff', [0, 0.52, 0], [0, 0, 0], [1, 1.05, 0.75]));
+    for (const y of [0.24, 0.52, 0.8]) p.push(part(new THREE.TorusGeometry(y === 0.52 ? 0.37 : 0.27, 0.03, 6, 18), gold, [0, y, 0], [Math.PI / 2, 0, 0], [1, 0.8, 1]));
+  } else if (kind === 'oil') {
+    p.push(part(tube(0.34, 0.34, 0.7, 14), '#3f7d62', [0, 0.36, 0]), part(tube(0.345, 0.345, 0.2, 14), '#f3e6cc', [0, 0.38, 0]), part(tube(0.12, 0.34, 0.14, 14), '#3f7d62', [0, 0.78, 0]), part(tube(0.07, 0.07, 0.12, 8), dark, [0, 0.89, 0]), part(new THREE.TorusGeometry(0.17, 0.03, 5, 10, Math.PI), dark, [0, 0.76, 0]));
+  } else if (kind === 'gear') {
+    p.push(part(box(0.8, 0.14, 0.6), wood, [0, 0.07, 0]));
+    for (const [x, y, r] of [[-0.12, 0.42, 0.28], [0.26, 0.3, 0.17]]) { p.push(part(tube(r, r, 0.12, 16), gold, [x, y, 0], [Math.PI / 2, 0, 0]), part(tube(r * 0.3, r * 0.3, 0.2, 8), dark, [x, y, 0], [Math.PI / 2, 0, 0])); for (let i = 0; i < 9; i++) p.push(part(box(0.07, 0.09, 0.12), gold, [x + Math.sin(i * 0.698) * (r + 0.03), y + Math.cos(i * 0.698) * (r + 0.03), 0], [0, 0, -i * 0.698])); }
   } else {
     p.push(part(tube(0.3, 0.27, 0.45, 12), wood, [0, 0.67, 0], [Math.PI, 0, 0]), part(tube(0.3, 0.27, 0.45, 12), wood, [0, 0.225, 0]), part(tube(0.31, 0.31, 0.05, 12), dark, [0, 0.36, 0]), part(tube(0.31, 0.31, 0.05, 12), dark, [0, 0.55, 0]), part(tube(0.25, 0.25, 0.02, 12), pale, [0, 0.9, 0]));
   }

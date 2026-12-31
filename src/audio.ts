@@ -70,6 +70,15 @@ export class Sound {
     o.type = type; o.frequency.value = hz; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.012); g.gain.exponentialRampToValueAtTime(0.001, t + len);
     o.connect(g).connect(this.out); o.start(t); o.stop(t + len + 0.02);
   }
+  /** The harbour bell, twice. */
+  bell() { for (const at of [0, 1.1]) for (const [k, g] of [[1, 0.25], [2.02, 0.12], [2.98, 0.08], [4.1, 0.05]]) this.note(294 * k, at, 2.6 / k + 0.4, g, 'sine'); }
+  private bar = 0; private wait = 0;
+  /** The music hall plays a small waltz while the boat is near: near runs from 0 to 1. */
+  waltz(near: number, dt: number) {
+    if (near <= 0 || this.ctx?.state !== 'running' || (this.wait -= dt) > 0) return;
+    const tune = [[523, 659, 784], [698, 659, 587], [587, 698, 880], [784, 698, 587], [523, 659, 1047], [988, 880, 784], [698, 587, 494], [523, 0, 0]], low = [131, 175, 147, 196, 131, 175, 196, 131], n = this.bar++ % 8, q = 0.36, g = 0.07 * near;
+    this.wait = q * 3; this.note(low[n], 0, 0.5, g * 1.3); for (const b of [1, 2]) this.note(low[n] * 3, q * b, 0.2, g * 0.6); tune[n].forEach((hz, i) => { if (hz) this.note(hz, i * q, 0.42, g); });
+  }
   /** Good things chime, higher with each one in a row. */
   chime(step = 0) { const n = [392, 440, 523.3, 587.3, 659.3, 784][Math.min(5, step)]; this.note(n, 0, 0.5, 0.2); this.note(n * 1.5, 0.08, 0.6, 0.16); this.note(n * 2, 0.16, 0.9, 0.12); }
   fanfare() { [523.3, 659.3, 784, 1046.5].forEach((n, i) => { this.note(n, i * 0.13, i === 3 ? 1.6 : 0.4, 0.22); this.note(n / 2, i * 0.13, i === 3 ? 1.6 : 0.4, 0.12, 'sine'); }); }

@@ -223,6 +223,40 @@ async function career(browser, url, name, opts) {
   assert.deepEqual(errors, []); await ctx.close();
   return `${name}: ok`;
 }
+// The big evening: oil is ready, so a lighthouse is relit with real buttons; then a skill, a rebuilt harbour and the break bell.
+async function light(browser, url, name, opts, tower = 0) {
+  const { page, ctx, errors, shot } = await open(browser, url, name, opts), W = (f, a) => page.waitForFunction(f, a, { timeout: 30000 }), tap = async s => { await page.locator(s).click(); }, fresh = () => W(() => window.harbour?.view.renderer.info.render.frame > 2);
+  await page.evaluate(t => { localStorage['harbour-lights.career'] = JSON.stringify({ xp: t === 3 ? 2690 : 1150, coins: 1200, oil: 3, lit: (1 << t) - 1, has: ['hat4', 'hat5'], tips: [] }); delete localStorage['harbour-lights.trip']; }, tower);
+  if (tower === 3) await page.evaluate(() => { const c = JSON.parse(localStorage['harbour-lights.career']); c.xp = 2750; localStorage['harbour-lights.career'] = JSON.stringify(c); });
+  await page.reload(); await fresh(); await tap('.log-btn'); await tap('[data-board]'); assert(!(await page.locator('[data-kind=relight]').isDisabled())); await page.waitForTimeout(300); await shot('board');
+  const fit = await page.locator('.offers button').evaluateAll(b => b.every(q => q.scrollWidth <= q.clientWidth + 1)); assert(fit, 'offers fit');
+  await tap('[data-kind=relight]'); await W(t => window.harbour.game.job.tower === t && window.harbour.game.job.loads.every(l => l.at === 'deck'), tower);
+  const go = far => page.evaluate(far => { const H = window.harbour, to = H.view.props.goal.position, d = Math.hypot(to.x, to.z) || 1; Object.assign(H.boat, { x: to.x * (1 - far / d), z: to.z * (1 - far / d), heading: Math.atan2(to.x, to.z), u: 0, v: 0, yaw: 0 }); }, far);
+  await go(230); await page.waitForTimeout(1500); await shot('fog-bank'); await go(75); await page.waitForTimeout(3500); await shot('in-fog'); await go(25);
+  await W(() => /Climb/.test(document.querySelector('.act').textContent)); await shot('landing'); await tap('.act'); await W(() => window.harbour.me.post === 'climb' && !document.querySelector('.tip').hidden); await tap('.tip button');
+  await page.keyboard.down('KeyW'); await W(() => window.harbour.me.z > 0.45); await shot('stairs'); await W(() => window.harbour.me.z === 1); await page.keyboard.up('KeyW');
+  await page.reload(); await fresh(); assert.equal(await page.evaluate(() => window.harbour.me.post), 'climb', 'still on the tower after closing the page');
+  for (let n = 0; n < 3; n++) {
+    await W(() => /Mirror/.test(document.querySelector('.act').textContent)); await tap('.act'); await W(() => window.harbour.me.post === 'lens'); if (!n) { await page.waitForTimeout(1200); await shot('mirror'); }
+    const key = await page.evaluate(() => { const m = window.harbour.game.job.mirrors[window.harbour.me.x]; return m.want > m.a ? 'KeyD' : 'KeyA'; });
+    await page.keyboard.down(key); await W(() => { const m = window.harbour.game.job.mirrors[window.harbour.me.x]; return Math.abs(m.a - m.want) < 0.05; }); await page.keyboard.up(key); await W(() => /Bright/.test(document.querySelector('.todo').textContent)); await tap('.act'); await W(n => window.harbour.game.job.mirrors.filter(m => m.set).length === n + 1, n);
+  }
+  await W(() => /Light it/.test(document.querySelector('.act').textContent)); await shot('ready'); await tap('.act'); await W(() => window.harbour.game.job.shining); await page.waitForTimeout(3500); await shot('shines');
+  await W(() => document.querySelector('.paid').open); await page.waitForTimeout(900); await shot('paid'); assert.match(await page.locator('.news').innerText(), /shines in your world for good/);
+  const c = await page.evaluate(() => { const { lit, oil } = window.harbour.career; return { lit, oil }; }); assert.deepEqual(c, { lit: (1 << (tower + 1)) - 1, oil: 0 });
+  await tap('[data-stop]'); await page.waitForTimeout(2500); await shot('clear');
+  await tap('.log-btn'); await tap('[data-key="t0+"]'); assert.deepEqual(await page.evaluate(() => [window.harbour.career.skill[0], window.harbour.me.skill[0]]), [1, 1]); await page.waitForTimeout(300); await shot('log-career');
+  await tap('[data-tab="1"]'); await page.waitForTimeout(200); await shot('log-harbour'); await tap('[data-key=b1]'); assert.equal(await page.evaluate(() => window.harbour.career.town), 2); await tap('[data-tab="2"]'); await shot('log-finds'); await tap('.log [data-close]');
+  // settings: the bell can be changed, rings, and lets you play on
+  await tap('.gear'); assert.equal(await page.locator('[data-rest="90"]').getAttribute('aria-pressed'), 'true'); await tap('[data-rest="60"]'); await shot('settings'); await page.locator('.sheet .done').first().click();
+  await page.evaluate(() => window.harbour.rest.tick(3598 - window.harbour.rest.minutes * 60, Date.now())); await W(() => !document.querySelector('.rest').hidden); await page.waitForTimeout(400); await shot('bell'); await tap('.rest button');
+  await page.reload(); await fresh(); assert.equal(await page.evaluate(() => window.harbour.game.lit), c.lit, 'the light still shines'); assert.equal(await page.locator('[data-rest="60"]').getAttribute('aria-pressed'), 'true');
+  // everything rebuilt, seen from the sea
+  await page.evaluate(() => { const c = JSON.parse(localStorage['harbour-lights.career']); c.town = 31; localStorage['harbour-lights.career'] = JSON.stringify(c); }); await page.reload(); await fresh();
+  await page.evaluate(() => Object.assign(window.harbour.boat, { x: 0, z: 42, heading: Math.PI, u: 0, v: 0 })); await page.waitForTimeout(3500); await shot('harbour');
+  const info = await page.evaluate(() => ({ calls: window.harbour.view.renderer.info.render.calls, triangles: window.harbour.view.renderer.info.render.triangles })); assert(info.calls < 150 && info.triangles < 300000, JSON.stringify(info));
+  assert.deepEqual(errors, []); await ctx.close(); return `${name}: ok, ${JSON.stringify(info)}`;
+}
 async function laptop(browser, url) {
   const { page, ctx, errors, shot } = await open(browser, url, 'laptop', { viewport: { width: 1280, height: 760 } });
   await shot('start');
@@ -248,8 +282,10 @@ async function laptop(browser, url) {
   const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] });
   const only = process.env.ONLY, plays = [() => phone(browser, url, 'portrait', devices['iPhone 13']), () => phone(browser, url, 'landscape', devices['iPhone 13 landscape']), () => laptop(browser, url),
     () => job(browser, url, 'job-portrait', { ...devices['iPhone 13'], deviceScaleFactor: 1 }), () => job(browser, url, 'job-laptop', { viewport: { width: 1280, height: 760 } }),
-    () => wheel(browser, url, 'wheel-portrait', devices['iPhone 13']), () => wheel(browser, url, 'wheel-landscape', devices['iPhone 13 landscape']), () => wheel(browser, url, 'wheel-small', { ...devices['iPhone SE'], viewport: { width: 320, height: 520 } }), () => wheel(browser, url, 'wheel-laptop', { viewport: { width: 1280, height: 760 }, hasTouch: true }), () => crew(browser, url), () => career(browser, url, 'career-portrait', { ...devices['iPhone 13'], deviceScaleFactor: 1 }), () => career(browser, url, 'career-small', { ...devices['iPhone SE'], deviceScaleFactor: 1, viewport: { width: 320, height: 520 } }), () => career(browser, url, 'career-landscape', { ...devices['iPhone 13 landscape'], deviceScaleFactor: 1 }), () => career(browser, url, 'career-laptop', { viewport: { width: 1280, height: 760 } })];
-  const all = await Promise.allSettled(plays.filter((_, i) => !only || only.split(',').includes(String(i))).map(p => p()));
+    () => wheel(browser, url, 'wheel-portrait', devices['iPhone 13']), () => wheel(browser, url, 'wheel-landscape', devices['iPhone 13 landscape']), () => wheel(browser, url, 'wheel-small', { ...devices['iPhone SE'], viewport: { width: 320, height: 520 } }), () => wheel(browser, url, 'wheel-laptop', { viewport: { width: 1280, height: 760 }, hasTouch: true }), () => crew(browser, url), () => career(browser, url, 'career-portrait', { ...devices['iPhone 13'], deviceScaleFactor: 1 }), () => career(browser, url, 'career-small', { ...devices['iPhone SE'], deviceScaleFactor: 1, viewport: { width: 320, height: 520 } }), () => career(browser, url, 'career-landscape', { ...devices['iPhone 13 landscape'], deviceScaleFactor: 1 }), () => career(browser, url, 'career-laptop', { viewport: { width: 1280, height: 760 } }), () => light(browser, url, 'light-portrait', { ...devices['iPhone 13'], deviceScaleFactor: 1 }), () => light(browser, url, 'light-laptop', { viewport: { width: 1280, height: 760 } }, 1), () => light(browser, url, 'light-small', { ...devices['iPhone SE'], deviceScaleFactor: 1, viewport: { width: 320, height: 520 } }, 2), () => light(browser, url, 'light-landscape', { ...devices['iPhone 13 landscape'], deviceScaleFactor: 1 }, 3)];
+  // three at a time: every play draws 3D without a graphics card, and more would starve each other
+  const todo = plays.filter((_, i) => !only || only.split(',').includes(String(i))), all = []; let next = 0;
+  await Promise.all([0, 1, 2].map(async () => { while (next < todo.length) { const n = next++; [all[n]] = await Promise.allSettled([todo[n]()]); } }));
   await browser.close(); server.close();
   for (const r of all) console.log(r.status === 'fulfilled' ? r.value : `FAILED ${r.reason?.stack || r.reason}`);
   process.exit(all.some(r => r.status === 'rejected') ? 1 : 0);

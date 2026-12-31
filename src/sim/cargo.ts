@@ -1,5 +1,5 @@
 // Things worth raising from a wreck.
-export type Kind = 'piano' | 'oranges' | 'bell' | 'tub' | 'goose' | 'rum' | 'safe' | 'gramophone';
+export type Kind = 'piano' | 'oranges' | 'bell' | 'tub' | 'goose' | 'rum' | 'safe' | 'gramophone' | 'lens' | 'oil' | 'gear';
 export interface Goods { name: string; mass: number; value: number; r: number; h: number }
 export const GOODS: Record<Kind, Goods> = {
   piano: { name: 'Grand piano', mass: 1.7, value: 140, r: 0.62, h: 0.95 },
@@ -10,6 +10,10 @@ export const GOODS: Record<Kind, Goods> = {
   oranges: { name: 'Crate of oranges', mass: 0.8, value: 60, r: 0.46, h: 0.7 },
   gramophone: { name: 'Gramophone', mass: 0.6, value: 85, r: 0.4, h: 1.0 },
   rum: { name: 'Barrel of ginger beer', mass: 0.9, value: 65, r: 0.4, h: 0.9 },
+  // for a lighthouse
+  lens: { name: 'Lighthouse lens', mass: 0.9, value: 90, r: 0.42, h: 1.0 },
+  oil: { name: 'Lamp oil', mass: 1.1, value: 50, r: 0.4, h: 0.95 },
+  gear: { name: 'Clockwork', mass: 1.0, value: 60, r: 0.45, h: 0.75 },
 };
 export const HEAVY: Kind[] = ['piano', 'safe', 'bell'], LIGHT: Kind[] = ['goose', 'tub', 'oranges', 'gramophone', 'rum'];
 

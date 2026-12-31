@@ -3,11 +3,11 @@
 import { STEP } from '../sim/boat';
 import { leave, MAX_CREW, newSailor, sailor, stepGame, type Game, type GameEvent, type Order, type Orders, type Press } from '../sim/game';
 import { cleanName, pack, unpack, type Packed } from './pack';
-import { plain, wearList, wearOf, type Wear } from '../career';
+import { kitList, kitOf, type Kit } from '../career';
 import type { Link, Transport } from './transport';
 
 /** Raise when messages or rules change, so different versions never sail together by mistake. */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 const SNAP_EVERY = 6, SEND_EVERY = 4, SILENT = 3, ASLEEP = 4, HISTORY = 120, MAX_LEAD = 100;
 const still = (): Order => ({ steer: { throttle: 0, steer: 0 }, move: { x: 0, y: 0 } });
 type Nums = [number, number, number, number];
@@ -31,8 +31,8 @@ export class Session {
   role: 'finding' | 'host' | 'guest';
   host = '';
   offset = noOffset();
-  /** what each friend wears; the boat wears what its leader has chosen */
-  wears = new Map<string, Wear>(); private mine: Wear = plain();
+  /** what each friend wears and knows; the boat and the harbour are the leader's */
+  kits = new Map<string, Kit>(); private mine = kitOf([]);
   /** Things that happened, for sounds and messages. */
   events: GameEvent[] = [];
   onSay: (text: string) => void = () => {};
@@ -60,15 +60,16 @@ export class Session {
     this.role = 'host'; this.host = this.me; this.term = 0;
     for (const [id, f] of [...this.friends]) this.board(id, f.name);
   }
-  /** Tell the others what this player wears now. */
-  wear(w: Wear) { this.mine = { ...w }; this.send({ k: 'wear', w: wearList(w) }); }
+  /** Tell the others what this player wears and knows now. */
+  bring(kit: Kit) { this.mine = kit; this.trained(this.me, kit); this.send({ k: 'wear', w: kitList(kit) }); }
+  private trained(id: string, kit: Kit) { const s = sailor(this.g, id); if (s) s.skill = [...kit.skill]; }
   private send(m: Msg, to?: string) { this.net.send(m, to); }
-  private hello(id: string) { this.send({ k: 'hi', name: this.name, net: PROTOCOL, host: this.role === 'host', w: wearList(this.mine) }, id); }
+  private hello(id: string) { this.send({ k: 'hi', name: this.name, net: PROTOCOL, host: this.role === 'host', w: kitList(this.mine) }, id); }
   private isAwake(id: string) { const f = this.friends.get(id); return !!f && this.clock - f.heard < 2.5; }
 
   /** One game step with this player's own order. */
   step(order: Order) {
-    const g = this.g; this.n++; this.clock += STEP; if (this.n % 600 === 0) this.wear(this.mine);
+    const g = this.g; this.n++; this.clock += STEP; if (this.n % 600 === 0) this.bring(this.mine);
     this.past.push({ n: this.n, o: order }); if (this.past.length > HISTORY) this.past.shift();
     if (order.press) this.unsent.push([this.n, order.press]);
     if (this.role === 'finding') { stepGame(g, { [this.me]: order }); this.events.push(...g.events.splice(0)); if (this.n % 60 === 0) this.seek(); return; }
@@ -108,7 +109,7 @@ export class Session {
     if (sailor(this.g, from)) return;
     if (this.g.crew.length >= MAX_CREW) { this.friends.delete(from); this.send({ k: 'full' }, from); return; }
     const coat = [0, 1, 2, 3].find(c => !this.g.crew.some(s => s.coat === c)) ?? 0;
-    this.g.crew.push(newSailor(from, name, coat)); this.onSay(`${name} came aboard!`);
+    this.g.crew.push(newSailor(from, name, coat)); const kit = this.kits.get(from); if (kit) this.trained(from, kit); this.onSay(`${name} came aboard!`);
     this.snapshot(this.past.at(-1)?.o ?? still());
   }
 
@@ -139,7 +140,7 @@ export class Session {
     const f = this.friends.get(from); if (f) f.heard = this.clock;
     if (m.k === 'hi') {
       if (m.net !== PROTOCOL) { if (this.role === 'finding') this.refuse('version'); else this.onSay('A friend has another version. Reload on both devices'); this.hello(from); return; }
-      const name = cleanName(m.name); this.wears.set(from, wearOf(m.w));
+      const name = cleanName(m.name); this.kits.set(from, kitOf(m.w));
       if (f) f.name = name; else this.friends.set(from, { name, order: still(), presses: [], n: 0, heard: this.clock });
       if (m.host) this.metHost = true;
       if (this.role === 'host') this.board(from, name);
@@ -151,7 +152,7 @@ export class Session {
       if (this.role === 'host' && Array.isArray(m.p)) for (const [n, press] of m.p.slice(0, 20)) f.presses.push({ n, press });
     } else if (m.k === 's') this.correct(m, from);
     else if (m.k === 'ping') { if (sailor(this.g, from) && Number.isFinite(m.x) && Number.isFinite(m.z)) this.onPing(from, m.x, m.z); }
-    else if (m.k === 'wear') this.wears.set(from, wearOf(m.w));
+    else if (m.k === 'wear') { const kit = kitOf(m.w); this.kits.set(from, kit); this.trained(from, kit); }
     else if (m.k === 'emote') { if (sailor(this.g, from) && Number.isInteger(m.e)) this.onEmote(from, m.e); }
   }
   private refuse(why: 'full' | 'version') { if (!this.refused) { this.refused = true; this.onRefused(why); } }

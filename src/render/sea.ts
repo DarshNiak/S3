@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { WAVES_GLSL } from '../sim/waves';
 import { heightAt } from '../sim/waves';
 import type { Boat } from '../sim/boat';
-import { SKY_GLSL } from './sky';
+import { AIR, SKY_GLSL } from './sky';
 
 export const SEA_R = 1900;
 function disc(segments: number): THREE.BufferGeometry {
@@ -32,7 +32,7 @@ vec3 noised(vec2 p) { // value and slope
 
 export class Sea {
   readonly group = new THREE.Group();
-  private uniforms = { uTime: { value: 0 }, uMid: { value: new THREE.Vector2() }, uBoat: { value: new THREE.Vector4() } };
+  private uniforms = { uTime: { value: 0 }, uMid: { value: new THREE.Vector2() }, uBoat: { value: new THREE.Vector4() }, ...AIR };
   private mesh: THREE.Mesh;
   private wake = new Wake(this.uniforms);
 
@@ -45,7 +45,7 @@ export class Sea {
           vPos = vec3(p.x, waveAt(p, uTime, vFar).x, p.y);
           gl_Position = projectionMatrix * viewMatrix * vec4(vPos, 1.0);
         }`,
-      fragmentShader: `uniform float uTime; uniform vec4 uBoat; varying vec3 vPos; varying float vFar;
+      fragmentShader: `uniform float uTime, uMist, uSee; uniform vec3 uGrey; uniform vec4 uBoat; varying vec3 vPos; varying float vFar;
         ${WAVES_GLSL} ${SKY_GLSL} ${NOISE}
         void main() {
           // the boat's own outline: no water inside the hull, a lace of foam around it
@@ -83,6 +83,7 @@ export class Sea {
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uGrey, uMist * smoothstep(8.0, uSee, vFar));
         }`,
     });
     this.mesh = new THREE.Mesh(disc(128), mat);

@@ -5,14 +5,15 @@ import { View } from './render/view';
 import { isAdrift, STEP, type Boat } from './sim/boat';
 import { GOODS } from './sim/cargo';
 import { action, KINDS, newGame, newSailor, sailor, setJob, startJob, stepGame, type GameEvent, type JobKind, type Order, type Press } from './sim/game';
-import { plain, readCareer, reward, type Career, type Wear } from './career';
+import { build, isBuilt, kitOf, readCareer, reward, TOWN, train, type Career, type Kit } from './career';
+import { readLimit, Rest } from './rest';
+import { HARBOUR, PLACES, TOWERS } from './sim/world';
 import { cleanName, pack, unpack } from './net/pack';
 import { Session } from './net/session';
 import { cleanCode, newCode, openRoom } from './net/transport';
 import { DECK, toWorld } from './sim/deck';
 import { Hud } from './ui/hud';
 import { CareerUi } from './ui/career';
-import { PLACES } from './sim/world';
 import { watchUpdates } from './ui/update';
 import { watchViewport } from './ui/viewport';
 
@@ -42,14 +43,18 @@ function start() {
   const query = new URLSearchParams(location.search), fixed = Number(query.get('job')), asked = query.get('kind') as JobKind;
   const keep = () => {
     if (fixed) return;
-    const s = sailor(game, me()) ?? game.crew[0]; write('trip', JSON.stringify(pack({ ...game, crew: [{ ...s, id: 'me', coat: 0 }] })));
+    write('played', rest.save()); const s = sailor(game, me()) ?? game.crew[0]; write('trip', JSON.stringify(pack({ ...game, crew: [{ ...s, id: 'me', coat: 0 }] })));
   };
   const resume = () => { try { const p = JSON.parse(read('trip') ?? 'null'); if (!p) return false; unpack(game, p); if (!game.crew.length) game.crew = [newSailor('me', '', 0, 'helm')]; game.crew[0].id = 'me'; if (game.job?.done) setJob(game, null); return true; } catch (e) { console.warn('saved trip not usable', e); Object.assign(game, newGame(), { boat }); return false; } };
   const back = !fixed && resume();
+  /** Alone, the sea is as this player has left it; with friends, as the leader has. */
+  const mine = () => { game.lit = career.lit | (game.job?.shining ? 1 << game.job.tower : 0); game.crew[0].skill = [...career.skill]; };
+  mine();
   if (fixed) startJob(game, fixed, KINDS.includes(asked) ? asked : 'salvage');
   else if (!back) startJob(game, Math.floor(Math.random() * 1e6), 'courier'); // a short job first
   game.events = [];
   ui.show(career, game, canSave);
+  let paid: object | null = null;
   let before: Boat = { ...boat }, hookWas = { x: game.crane.px, z: game.crane.pz }, crewWas = new Map<string, { x: number; z: number }>(), spare = 0, last = performance.now(), lifted = 0;
   let session: Session | null = null, code = '', opening = false;
   const presses: Press[] = [], me = () => session?.me ?? game.crew[0].id, post = () => sailor(game, me())?.post ?? 'walk';
@@ -61,18 +66,25 @@ function start() {
   controls.onStart = () => hud.started();
   controls.onAct = () => { const a = action(game, me()); if (a) { presses.push(a); buzz(20); } };
   controls.onSecond = () => {
-    if (post() === 'winch' || post() === 'engine' || post() === 'mend') { presses.push('leave'); buzz(20); }
+    if (post() === 'winch' || ['engine', 'mend', 'climb', 'lens'].includes(post())) { presses.push('leave'); buzz(20); }
     else if (post() === 'helm') { sound.horn(career.wear.horn); session?.emote(HORN); buzz(40); }
   };
+  const kit = (): Kit => ({ wear: career.wear, skill: career.skill, town: career.town });
+  const share = () => { if (session) session.bring(kit()); else mine(); };
+  ui.onTrain = (trade, by) => { change(c => train(c, trade, by)); share(); sound.pip(by > 0); };
+  ui.onBuild = i => { if (change(c => build(c, i))) { share(); sound.fanfare(); buzz([30, 50, 80]); hud.say(`${TOWN[i].name}: rebuilt! Look at the harbour`); } };
+  // --- the break bell
+  const rest = new Rest(readLimit(read('rest')), read('played')); hud.showRest(rest.limit);
+  hud.onRest = m => { rest.limit = m; write('rest', String(m)); };
   hud.onBoard = () => ui.openBoard();
   ui.onJob = o => { presses.push(`job:${o.kind}:${o.seed}`); buzz(20); };
-  ui.onWear = f => { change(c => { c.wear[f.slot] = f.n; }); session?.wear(career.wear); if (f.slot === 'horn') sound.horn(f.n); else sound.pip(); };
+  ui.onWear = f => { change(c => { c.wear[f.slot] = f.n; }); share(); if (f.slot === 'horn') sound.horn(f.n); else sound.pip(); };
   ui.onOpened = f => { if (f.rarity === 'rare' || f.rarity === 'legendary') { sound.fanfare(); buzz([30, 50, 80]); } else { sound.chime(f.rarity === 'uncommon' ? 4 : 1); buzz(30); } };
   ui.onTip = p => change(c => { if (!c.tips.includes(p)) c.tips.push(p); });
   ui.onTipsAgain = () => { change(c => { c.tips = []; }); hud.say('The tips will show again at each station'); };
   setInterval(keep, 10000); addEventListener('pagehide', keep); document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); });
   /** The boat wears what its leader has chosen, each sailor what they have chosen. */
-  const wearFor = (id: string): Wear => (id === me() ? career.wear : session?.wears.get(id) ?? plain());
+  const kitFor = (id: string): Kit => (id === me() ? kit() : session?.kits.get(id) ?? kitOf([]));
   const steerWith = (t: SteerType) => { controls.steerType = t; hud.showSteerType(t); };
   let saved: string | null = null;
   try { saved = localStorage.getItem(`${STORE}.steer`); } catch { /* private mode */ }
@@ -89,7 +101,7 @@ function start() {
   for (const ev of ['pointerdown', 'pointerup', 'touchend', 'keydown']) addEventListener(ev, () => sound.start(), { capture: true });
   document.addEventListener('visibilitychange', () => { if (document.hidden) sound.pause(); else sound.start(); });
 
-  let paid: object | null = null;
+
   const tell = (e: GameEvent) => {
     const c = game.crane, name = 'load' in e && game.job?.loads[e.load] ? GOODS[game.job!.loads[e.load].kind].name : '';
     switch (e.is) {
@@ -103,6 +115,9 @@ function start() {
       case 'stowed': { sound.bump(2); buzz(15); const p = view.props.at(e.load); view.props.sparkle(p.x, p.y + 0.5, p.z); hud.say(`${name} for ${PLACES[game.job!.loads[e.load].to].name}`); break; }
       case 'strike': { sound.hammer(e.good); const l = game.job!.lamps[e.lamp]; view.props.clink(l.x, 2.2, l.z, e.good); if (e.good) buzz(15); break; }
       case 'mended': { sound.chime(1 + 2 * lifted++); const l = game.job!.lamps[e.lamp]; view.props.sparkle(l.x, 2.6, l.z); buzz([20, 40, 20]); hud.say('The buoy shines again!'); break; }
+      case 'lock': sound.chime(e.good ? 5 : 2); buzz(e.good ? [20, 40, 20] : 20); { const p = view.props.ashore(me()); if (p) view.props.sparkle(p.x, p.y + 1.2, p.z); } hud.say(e.good ? 'Perfect!' : 'Bright enough. Locked'); break;
+      case 'dim': if (post() === 'lens') { sound.hammer(false); hud.say('Too dim. Turn it a little more'); } break;
+      case 'light': sound.fanfare(); sound.horn(2); buzz([60, 60, 60, 60, 200]); hud.say(`${TOWERS[e.tower].name} shines again!`); break;
       case 'job': lifted = 0; ui.closeAll(); hud.say(ui.jobName(game)); sound.pip(); keep(); break;
       case 'stoke': sound.shovel(); break;
       case 'steam': sound.splash(3); view.props.steam(boat); buzz([50, 30, 80]); hud.say('Too hot! The engine blows off steam'); break;
@@ -126,15 +141,15 @@ function start() {
     opening = true; name = cleanName(name); code = to;
     try { localStorage.setItem(`${STORE}.name`, name); } catch { /* private mode */ }
     try {
-      const net = await openRoom(to); session = new Session(net, game, name, start, term); session.wear(career.wear);
+      const net = await openRoom(to); session = new Session(net, game, name, start, term); session.bring(kit());
     } catch (e) { console.warn(e); code = ''; hud.say('Could not go online. Reload the page and try again'); return; } finally { opening = false; }
     session.onSay = t => { hud.say(t); sound.pip(); };
     session.onPing = (id, x, z) => { const s = sailor(game, id); if (!s) return; view.props.ping(x, z, s.coat); sound.pip(); if (id !== me()) hud.say(`${s.name}: look there!`); };
-    session.onEmote = (id, e) => { if (e === HORN) { if (id !== me()) sound.horn(wearFor(id).horn); return; } hud.feel(id, e); sound.pip(e !== 2); };
+    session.onEmote = (id, e) => { if (e === HORN) { if (id !== me()) sound.horn(kitFor(id).wear.horn); return; } hud.feel(id, e); sound.pip(e !== 2); };
     session.onRefused = why => { ashore(); hud.say(why === 'full' ? 'That crew is full: four can sail together' : 'Your friend has another version. Reload the page on both devices'); };
     address(); remember(start ? 'host' : 'guest'); stayAwake();
   };
-  const ashore = () => { session?.leave(); session = null; code = ''; address(); remember(''); };
+  const ashore = () => { session?.leave(); session = null; mine(); code = ''; address(); remember(''); };
   hud.onStartCrew = name => void embark(name, newCode(), true);
   hud.onJoinCrew = (name, to) => void embark(name, to, false);
   hud.onLead = () => { session?.takeLead(); remember('host'); };
@@ -163,7 +178,7 @@ function start() {
     controls.step(dt);
     const input = controls.input, m = controls.move, o = post() === 'walk' ? view.facing - boat.heading : view.turned;
     // the stick means a direction on screen; the deck may be turned under it
-    const move = { x: m.x * Math.cos(o) - m.y * Math.sin(o), y: m.x * Math.sin(o) + m.y * Math.cos(o) };
+    const move = post() === 'climb' || post() === 'lens' ? m : { x: m.x * Math.cos(o) - m.y * Math.sin(o), y: m.x * Math.sin(o) + m.y * Math.cos(o) };
     if (controls.steerType === 'wheel') hud.drawHelm(controls.helm);
     for (spare += dt; spare >= STEP; spare -= STEP) {
       before = { ...boat }; hookWas = { x: game.crane.px, z: game.crane.pz }; crewWas = new Map(game.crew.map(s => [s.id, { x: s.x, z: s.z }]));
@@ -177,19 +192,21 @@ function start() {
     if (off) for (const f of Object.keys(off.boat) as (keyof typeof off.boat)[]) shown[f] += off.boat[f];
     const crew = game.crew.map(s => { const w = crewWas.get(s.id) ?? s, e = off?.crew[s.id]; return { s, x: w.x + (s.x - w.x) * k + (e?.x ?? 0), z: w.z + (s.z - w.z) * k + (e?.z ?? 0) }; });
     if (isAdrift(boat)) hud.say('Thick fog ahead. The current carries you back.');
-    view.draw(game, me(), { boat: shown, hook: { x: hookWas.x + (c.px - hookWas.x) * k + (off?.hook.x ?? 0), z: hookWas.z + (c.pz - hookWas.z) * k + (off?.hook.z ?? 0) }, crew, ship: wearFor(session?.host || me()), hats: Object.fromEntries(game.crew.map(s => [s.id, wearFor(s.id).hat])) }, game.t - STEP + spare, real, controls);
+    view.draw(game, me(), { boat: shown, hook: { x: hookWas.x + (c.px - hookWas.x) * k + (off?.hook.x ?? 0), z: hookWas.z + (c.pz - hookWas.z) * k + (off?.hook.z ?? 0) }, crew, ship: kitFor(session?.host || me()).wear, town: kitFor(session?.host || me()).town, hats: Object.fromEntries(game.crew.map(s => [s.id, kitFor(s.id).wear.hat])) }, game.t - STEP + spare, real, controls);
     events.forEach(tell);
     hud.update(game, me(), view.facing); ui.station(post());
     const state = !session ? 'off' : session.role === 'finding' ? 'finding' : 'on';
     hud.crew(game, { code, state, me: me(), waited: session?.waited ?? 0, link: session?.link ?? null });
     if (was === 'finding' && state === 'on') { hud.closeCrew(); lifted = 0; } was = state;
-    hud.labels(crew.length < 2 ? [] : crew.flatMap(q => { const p = toWorld(shown, q.x, DECK + (q.s.post === 'helm' ? 2.6 : 1.75), q.z + (q.s.post === 'helm' ? 1 : 0)), at = view.onScreen(p.x, p.y, p.z); return at ? [{ id: q.s.id, name: q.s.name, coat: q.s.coat, ...at }] : []; }), now);
+    hud.labels(crew.length < 2 ? [] : crew.flatMap(q => { const up = view.props.ashore(q.s.id), p = up ? { x: up.x, y: up.y + 1.75, z: up.z } : toWorld(shown, q.x, DECK + (q.s.post === 'helm' ? 2.6 : 1.75), q.z + (q.s.post === 'helm' ? 1 : 0)), at = view.onScreen(p.x, p.y, p.z); return at ? [{ id: q.s.id, name: q.s.name, coat: q.s.coat, ...at }] : []; }), now);
+    const town = kitFor(session?.host || me()).town; sound.waltz(isBuilt(town, 3) ? 1 - Math.hypot(boat.x - HARBOUR.x, boat.z - HARBOUR.z) / 130 : 0, dt);
+    if (!document.hidden && rest.tick(dt, Date.now())) { ui.bell(rest.limit); sound.bell(); }
     sound.update(boat); sound.winch(c.moving !== 'no', c.load >= 0 ? GOODS[game.job!.loads[c.load].kind].mass : 0, dt);
   };
   requestAnimationFrame(frame);
 
   // for the browser tests
-  (window as any).harbour = { get career() { return career; }, game, boat, view, helm: controls.helm, get me() { return sailor(game, me()); }, get session() { return session; }, get input() { return controls.input; } };
+  (window as any).harbour = { rest, get career() { return career; }, game, boat, view, helm: controls.helm, get me() { return sailor(game, me()); }, get session() { return session; }, get input() { return controls.input; } };
 }
 start();
 

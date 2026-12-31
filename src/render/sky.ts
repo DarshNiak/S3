@@ -3,6 +3,9 @@ import * as THREE from 'three';
 
 export const SUN = new THREE.Vector3(-0.42, 0.2, 0.88).normalize();
 export const HAZE = new THREE.Color('#e0a58a');
+/** The grey of the fog banks, and how thick it is right now. */
+export const MIST = new THREE.Color('#a3aebd').convertLinearToSRGB();
+export const AIR = { uMist: { value: 0 }, uSee: { value: 95 }, uGrey: { value: MIST } };
 const lin = (hex: string) => { const c = new THREE.Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
 
 export const SKY_GLSL = `
@@ -17,9 +20,9 @@ vec3 skyAt(vec3 d) {
 
 export function makeSky(): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
+    side: THREE.BackSide, uniforms: AIR, depthWrite: false, fog: false,
     vertexShader: `varying vec3 vDir; void main() { vDir = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }`,
-    fragmentShader: `varying vec3 vDir; ${SKY_GLSL}
+    fragmentShader: `uniform float uMist; uniform vec3 uGrey; varying vec3 vDir; ${SKY_GLSL}
       float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
@@ -36,6 +39,7 @@ export function makeSky(): THREE.Mesh {
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, uGrey, uMist * (1.0 - 0.45 * smoothstep(0.1, 0.8, d.y)));
       }`,
   });
   const m = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 20), mat);

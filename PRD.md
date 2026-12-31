@@ -52,7 +52,7 @@ flowchart LR
 | Salvage | Find a wreck, winch the load aboard, balance the boat | 8–12 min |
 | Rescue | Reach a stranded boat before the weather turns, then tow it home | 8–12 min |
 | Storm run | Cross a region in heavy seas with every hand busy | 20–30 min |
-| Relight | The last step of a lighthouse: climb it, fix the lens, light it | 20–30 min |
+| Relight | The last step of a lighthouse: climb it, fix the lens, light it | 5–10 min |
 
 Jobs are assembled from a place, a task, the weather and a twist, such as a leaking hull or a cargo of nervous goats. A crew can leave mid-job, and the job waits at its last checkpoint.
 
@@ -141,7 +141,7 @@ Jobs pay about 10 XP a minute, so a player who works three-quarters of the time 
 
 ### What a player builds
 
-- **Skills.** One point per 500 XP, or 90 by the top rank, spread over three tracks: Helm, Deck and Engine. Points can be moved for free at any harbour.
+- **Skills.** One point per 500 XP, or 90 by the top rank, spread over three tracks: Helm, Deck and Engine. Points can be moved for free at any time.
 - **Gear.** Each player owns their tools and uniform and takes them to any crew.
 - **The boat.** The crew shares one boat and pays for hulls, engines and cranes from a shared purse.
 - **The harbour.** Repairs bring islanders home, who open a café, a workshop and a music hall.

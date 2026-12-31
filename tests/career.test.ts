@@ -4,7 +4,7 @@ import { pack, unpack } from '../src/net/pack';
 import { Session } from '../src/net/session';
 import { MemoryHub } from '../src/net/transport';
 import { act, action, darkNear, flawless, GREEN, guide, heading, needle, newGame, newJob, newSailor, pay, random, startJob, stepGame, type Game, type JobKind, type Order } from '../src/sim/game';
-import { BUOYS, ISLES, LIGHTHOUSE, PLACES, ROCKS, SITES } from '../src/sim/world';
+import { BUOYS, ISLES, PLACES, ROCKS, SITES, TOWERS } from '../src/sim/world';
 
 const run = (g: Game, s: number, o: Partial<Order> = {}) => { for (let i = 0; i < s * 60; i++) stepGame(g, { me: { steer: { throttle: 0, steer: 0 }, move: { x: 0, y: 0 }, ...o } }); };
 const put = (g: Game, x: number, z: number) => Object.assign(g.boat, { x, z, u: 0, v: 0, yaw: 0 });
@@ -12,7 +12,7 @@ const played = (kind: JobKind, seed = 1) => { const j = newJob(seed, kind); j.lo
 
 describe('the sea chart', () => {
   it('keeps islands clear of wrecks, buoys, the lighthouse and each other', () => {
-    ISLES.forEach((a, i) => { for (const p of [...SITES, ...BUOYS, LIGHTHOUSE, ...ISLES.slice(i + 1)]) expect(Math.hypot(a.x - p.x, a.z - p.z)).toBeGreaterThan(a.r + 30); expect(Math.hypot(a.x, a.z)).toBeGreaterThan(80); });
+    ISLES.forEach((a, i) => { for (const p of [...SITES, ...BUOYS, ...TOWERS, ...ISLES.slice(i + 1)]) expect(Math.hypot(a.x - p.x, a.z - p.z)).toBeGreaterThan(a.r + 30); expect(Math.hypot(a.x, a.z)).toBeGreaterThan(80); });
     for (const b of BUOYS) for (const r of ROCKS) expect(Math.hypot(b.x - r.x, b.z - r.z)).toBeGreaterThan(r.r + 6);
   });
 });
@@ -76,12 +76,12 @@ describe('career', () => {
     expect(odd).toEqual({ ...newCareer(), has: ['hat1'], wear: { ...newCareer().wear, hat: 1 }, tips: ['winch'] }); expect(wearOf([99, 'x', 1])).toEqual({ ...newCareer().wear, hat: 1 });
   });
   it('every kind of job fits in a message and comes back the same', () => {
-    for (const k of ['courier', 'repair', 'salvage', 'bigwreck'] as const) { const g = newGame('a'); g.crew[0].name = 'Asha'; startJob(g, 77, k); if (g.job!.lamps[0]) g.job!.lamps[0].fix = 0.51; const h = newGame('b'), wire = JSON.stringify(pack(g)); unpack(h, JSON.parse(wire)); expect(pack(h)).toEqual(pack(g)); expect(wire.length).toBeLessThan(1000); }
+    for (const k of ['courier', 'repair', 'salvage', 'bigwreck', 'relight'] as const) for (const lit of [0, 5, 15]) { const g = newGame('a'); g.lit = lit; if (g.job?.mirrors[0]) g.job.mirrors[0].a = 0.4; g.crew[0].name = 'Asha'; startJob(g, 77, k); if (g.job!.lamps[0]) g.job!.lamps[0].fix = 0.51; const h = newGame('b'), wire = JSON.stringify(pack(g)); unpack(h, JSON.parse(wire)); expect(pack(h)).toEqual(pack(g)); expect(wire.length).toBeLessThan(1050); }
   });
   it('a whole crew hears of the pay once each, and sees what friends wear', () => {
-    const hub = new MemoryHub(() => 8), all = ['a', 'b', 'c'].map((id, i) => { const g = newGame(id); startJob(g, 4, 'courier'); const s = new Session(hub.join(id), g, id, !i); s.wear({ ...newCareer().wear, hat: i }); return s; }), seen = [0, 0, 0];
+    const hub = new MemoryHub(() => 8), all = ['a', 'b', 'c'].map((id, i) => { const g = newGame(id); startJob(g, 4, 'courier'); const s = new Session(hub.join(id), g, id, !i); s.bring({ wear: { ...newCareer().wear, hat: i }, skill: [i, 0, 1], town: i }); return s; }), seen = [0, 0, 0];
     const go = (n: number) => { for (let i = 0; i < n; i++) { all.forEach((s, k) => { s.step({ steer: { throttle: 0, steer: 0 }, move: { x: 0, y: 0 } }); seen[k] += s.events.splice(0).filter(e => e.is === 'done').length; }); hub.tick(); } };
-    go(400); expect(all.map(s => s.g.crew.length)).toEqual([3, 3, 3]); expect(all[0].wears.get('c')!.hat).toBe(2); expect(all[2].wears.get('b')!.hat).toBe(1);
+    go(400); expect(all.map(s => s.g.crew.length)).toEqual([3, 3, 3]); expect(all[0].kits.get('c')!.wear.hat).toBe(2); expect(all[2].kits.get('b')).toEqual({ wear: { ...newCareer().wear, hat: 1 }, skill: [1, 0, 1], town: 1 }); for (const s of all) expect(s.g.crew.find(q => q.id === 'c')!.skill).toEqual([2, 0, 1]);
     const g = all[0].g; g.job!.loads.forEach(l => { l.at = 'home'; }); go(120); expect(seen).toEqual([1, 1, 1]); expect(all.every(s => s.g.job!.done)).toBe(true);
     all[1].step({ steer: { throttle: 0, steer: 0 }, move: { x: 0, y: 0 }, press: 'job:repair:12' }); go(120); expect(all.map(s => s.g.job!.kind)).toEqual(['repair', 'repair', 'repair']);
   });
