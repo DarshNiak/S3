@@ -3,7 +3,7 @@
 A 3D co-op sailing game for one to four friends, in the browser. Take short jobs on a small salvage boat and bring the
 lighthouses back to life. The full design is in [`PRD.md`](PRD.md).
 
-**Status: milestone M4 (first region).** Alone or with up to three friends: take jobs, collect lamp oil, relight four lighthouses and rebuild the harbour.
+**Status: milestone M5 (anywhere); cloud saves are built and wait for a Firebase project.** Alone or with up to three friends: take jobs, collect lamp oil, relight four lighthouses and rebuild the harbour.
 
 - **Jobs:** a post round to three places, three dark buoys to mend, a wreck to salvage, a big wreck from the second rank on, and relighting a lighthouse from Bosun on.
 - **Relighting:** needs three cans of lamp oil, one from every other job. Take the parts to the tower, climb it, turn three mirrors
@@ -11,12 +11,13 @@ lighthouses back to life. The full design is in [`PRD.md`](PRD.md).
 - **Career:** coins, XP and four ranks up to Skipper (`src/career.ts` holds every number). A skill point comes every 500 XP; points can be
   moved at any time, and in a crew the best hand in each trade counts for all. Coins rebuild five parts of the harbour, for looks only.
 - **Finds:** 20 paints, flags, hats, horns and pets, for looks only. The odds are shown in the logbook; a rare one comes by the tenth job.
-- **Saving:** the career and the trip under way are kept in this browser (`harbour-lights.career`, `harbour-lights.trip`). There is
-  no copy anywhere else until cloud saves (M5), so clearing the browser's data loses them.
+- **Saving:** the career and the trip under way are kept in this browser (`harbour-lights.career`, `harbour-lights.trip`). With
+  an account (see Cloud saves) the career is kept online as well. The trip under way and the settings stay on the device.
 - `?job=3` in the address repeats one wreck, `?job=3&kind=courier` (or `repair`, `bigwreck`, `relight`) another kind of job. Such trips are not saved, pay is.
 
 - **Wheel** steers. **Crane** (behind the wheelhouse) lifts. **Engine** (right side of the wheelhouse): stoke for up to a
   quarter more speed, but too much coal blows off steam. **Searchlight** (at the bow) finds bottles worth 20 coins each.
+- **Comfort:** text size, three volume sliders, less movement, clear colours and one-handed play, all in the settings.
 - **Break bell:** suggests a break after 90 minutes of play. Change it to 60 or 120 minutes, or switch it off, in the settings.
 - Tap the sea to point at something. The smile button (or keys 1 to 4) sends a feeling.
 - One device is the host and decides what happens; if it leaves or its screen locks, another takes over and the trip goes on.
@@ -43,6 +44,18 @@ npm run build    # type check and build into dist/
 npm run e2e      # plays the build in Chromium as a phone and a laptop (needs Playwright); ONLY=14,15 plays just some
 ```
 `src/net` holds the crew link (`session.ts` is the host/guest logic, tested on a simulated slow link). `src/sim` holds the rules (no graphics; `game.ts` is the whole game state and its one step), `src/render` the 3D view, `src/ui` the screen layout, `src/audio.ts` the sound.
+
+## Cloud saves
+A name and a password open the same career on every device; no email is asked for, so a lost password cannot be sent again.
+`src/sync.ts` adds what each device earned to the cloud copy, so two devices can both be played offline. Without a project in
+`src/net/cloud-config.ts` the account page stays hidden. To switch it on:
+1. In the [Firebase console](https://console.firebase.google.com), create a project for this game alone (the free Spark plan is enough).
+2. Build → Authentication → Get started → Email/Password → switch on the first option only.
+3. Build → Firestore Database → Create database → production mode. Then open Rules, paste all of `firestore.rules` and publish.
+4. Project settings → Your apps → Web app. Put its `apiKey` and `projectId` in `src/net/cloud-config.ts` and raise the version.
+
+`npm test` plays against a stand-in for Firebase. With the emulators running (`npx firebase-tools@14 emulators:start --project demo-harbour`,
+Auth on port 9099, Firestore on 8080), `EMULATOR=1 npx vitest run tests/cloud.test.ts` and `EMULATOR=1 npm run e2e` use Google's own, rules included.
 
 ## Deployment
 A push runs `.github/workflows/deploy.yml`: it tests, builds and publishes `dist` to the `gh-pages` branch.

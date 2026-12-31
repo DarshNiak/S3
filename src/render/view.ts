@@ -57,6 +57,8 @@ export class View {
 
   /** Which way the camera looks, seen from above: the sticks and the arrow follow it. */
   get facing() { return this.back + this.orbit; }
+  /** Less movement: the camera keeps its height in the swell and does not drift or pull back. */
+  calm = false; set clear(on: boolean) { this.props.clear = on; }
   get turned() { return this.orbit; }
 
   resize(w: number, h: number) {
@@ -106,7 +108,7 @@ export class View {
     // on the stairs the camera looks at the tower from outside; when it is lit, everyone watches
     const j = game.job, show = !!j && j.shining && !j.done, tower = j && j.tower >= 0 ? TOWERS[j.tower] : null, up = tower && !show && (post === 'climb' || post === 'lens') ? this.props.ashore(me) : null;
     if (up && tower) { const d = Math.atan2(tower.x - up.x, tower.z - up.z) - this.back; this.back += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-dt * 3.5)); }
-    else if (show) this.back += dt * 0.12;
+    else if (show) this.back += this.calm ? 0 : dt * 0.12;
     else { if (this.high > 0.02) this.back = b.heading + Math.atan2(Math.sin(this.back - b.heading), Math.cos(this.back - b.heading)); this.back += (b.heading - this.back) * (1 - Math.exp(-dt * 2.4)); }
 
     const g = this.boat.group;
@@ -127,8 +129,8 @@ export class View {
     const s = mine ?? { x: 0, z: 0 }, cr = game.crane, l = game.lamp;
     const at = show ? lensAt(j!.tower) : up ? { x: up.x, y: up.y + 0.9, z: up.z } : this.post === 'walk' || this.post === 'engine' || this.post === 'mend' ? toWorld(b, s.x, DECK + 0.8, s.z) : this.post === 'lamp' ? toWorld(b, l.x * 0.35, 1, l.z * 0.35) : this.post === 'winch' ? toWorld(b, cr.x * 0.55, DECK + 0.6, -1.7 + (cr.z + 1.7) * 0.5) : { x: b.x, y: b.y * 0.5, z: b.z };
     // the point looked at is kept relative to the boat, so gliding never lags behind a moving boat
-    this.focus.x += (at.x - b.x - this.focus.x) * k; this.focus.y += (at.y - this.focus.y) * k; this.focus.z += (at.z - b.z - this.focus.z) * k;
-    const fx = b.x + this.focus.x, fy = this.focus.y, fz = b.z + this.focus.z, a = this.back + this.orbit, p = f.pitch + this.tilt, d = f.dist * this.zoom * (1 + 0.1 * clamp(b.u / 11, 0, 1));
+    this.focus.x += (at.x - b.x - this.focus.x) * k; this.focus.y += (at.y - this.focus.y) * (this.calm && !up && !show && this.high < 0.05 ? 1 - Math.exp(-dt * 0.35) : k); this.focus.z += (at.z - b.z - this.focus.z) * k;
+    const fx = b.x + this.focus.x, fy = this.focus.y, fz = b.z + this.focus.z, a = this.back + this.orbit, p = f.pitch + this.tilt, d = f.dist * this.zoom * (1 + (this.calm ? 0 : 0.1 * clamp(b.u / 11, 0, 1)));
     const cam = this.camera;
     cam.position.set(fx - Math.sin(a) * Math.cos(p) * d, (1.6 + fy * 0.5) * (1 - this.high) + fy * this.high + Math.sin(p) * d, fz - Math.cos(a) * Math.cos(p) * d);
     cam.position.y = Math.max(cam.position.y, heightAt(cam.position.x, cam.position.z, t) + 1.2);

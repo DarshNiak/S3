@@ -1,0 +1,13 @@
+// Harbour Lights: one document per player, which nobody else can read or write.
+// Firebase console → Firestore Database → Rules → paste all of this → Publish.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /careers/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['data'])
+        && request.resource.data.data is string && request.resource.data.data.size() < 20000;
+    }
+  }
+}

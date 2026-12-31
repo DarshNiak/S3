@@ -4,7 +4,7 @@ import { COATS } from '../render/models';
 import { action, BRIGHT, bright, greenOf, guide, needle, PERFECT, sailor, type Action, type Game } from '../sim/game';
 import type { HelmParts, SteerType } from '../input';
 import type { Helm } from '../helm';
-import { CHOICES } from '../rest';
+import { ACCOUNT, COMFORT } from './settings';
 import { cleanCode, type Link } from '../net/transport';
 import './hud.css';
 
@@ -71,13 +71,13 @@ export class Hud {
       <div class="emotes"><div class="row" hidden>${EMOTES.map((e, i) => `<button data-emote="${i}" aria-label="${['Wave', 'Thumbs up', 'Laugh', 'Heart'][i]}">${e}</button>`).join('')}</div><button class="smile" aria-label="Send a feeling">😊</button></div>
       <button class="update" hidden>New version ready. Tap to refresh</button>
       <small class="ver">v${VERSION}</small>
-      <dialog class="sheet" aria-labelledby="steer-title"><h2 id="steer-title">Settings</h2><h3>Steering</h3>
+      <dialog class="sheet settings" aria-labelledby="steer-title"><h2 id="steer-title">Settings</h2>
+        <div class="tabs" role="tablist"><button role="tab" data-page="0" aria-selected="true">Steering</button><button role="tab" data-page="1" aria-selected="false">Comfort</button><button role="tab" data-page="2" aria-selected="false" hidden>Account</button></div><div class="page" role="tabpanel">
         <div class="choices">
           <button data-steer="stick"><svg viewBox="-100 -100 200 200" aria-hidden="true"><circle r="78" fill="none" stroke="currentColor" stroke-width="8" opacity=".5"/><circle cx="16" cy="-26" r="38" fill="#e5b56a"/></svg><b><span class="on-touch">Joystick</span><span class="on-keys">Direct keys</span></b><span>One control for speed and turning. Let go and the boat slows down.</span></button>
           <button data-steer="wheel">${WHEEL.replace(/id="(\w+)"/g, 'id="$1-2"').replace(/url\(#(\w+)\)/g, 'url(#$1-2)')}<b>Ship’s wheel</b><span>A wheel that turns two times each way, and a gas and brake lever. Both stay where you leave them. Double-tap to centre.</span></button>
         </div>
-        <h3 id="rest-title">Break bell</h3><p class="small">After a long stretch the harbour bell suggests a break. The game never stops you.</p>
-        <div class="rest-in" role="group" aria-labelledby="rest-title">${CHOICES.map(m => `<button data-rest="${m}">${m ? `${m} min` : 'Off'}</button>`).join('')}</div>
+        </div><div class="page" role="tabpanel" hidden>${COMFORT}</div><div class="page" role="tabpanel" hidden>${ACCOUNT}</div>
         <button class="done">Done</button></dialog>
       <dialog class="sheet crew" aria-labelledby="crew-title"><h2 id="crew-title" tabindex="-1" autofocus>Sail with friends</h2>
         <div class="alone"><label>Your name<input class="name" maxlength="12" autocomplete="nickname" placeholder="Sailor"></label>
@@ -128,6 +128,7 @@ export class Hud {
   }
   touch() { document.body.classList.add('touch'); }
   started() { this.hint.classList.add('started'); }
+  openSettings() { this.hint.querySelector<HTMLDialogElement>('.settings')!.showModal(); }
   offerUpdate() { this.hint.querySelector<HTMLElement>('.update')!.hidden = false; }
   say(text: string) {
     if (this.note.textContent !== text) this.note.textContent = text;

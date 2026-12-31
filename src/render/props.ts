@@ -57,7 +57,7 @@ export class Props {
   private fire = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.42).rotateY(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff8a3c' }));
   private bottles: { mesh: THREE.Mesh; mark: THREE.Mesh; blink: number }[] = [];
   private pings: { mesh: THREE.Mesh; ring: THREE.Mesh; left: number }[] = [];
-  private smoke: Bits; private puff = 0; private stack = 0; private town = 0;
+  private smoke: Bits; private puff = 0; private stack = 0; clear = false; private town = 0;
   private aimRing: THREE.Mesh; private aimLine: THREE.Mesh;
   private drops: Bits; private sparks: Bits;
   private v = new THREE.Vector3(); private q = new THREE.Quaternion(); private up = new THREE.Vector3(0, 1, 0);
@@ -195,7 +195,7 @@ export class Props {
     if (aiming) {
       const at = toBoat(b, end.x, end.y, end.z), deck = overDeck(at.x, at.z), y = deck ? toWorld(b, at.x, DECK, at.z).y + 0.06 : heightAt(end.x, end.z, t) + 0.1, y0 = end.y - (c.load >= 0 ? GOODS[g.job!.loads[c.load].kind].h : 0);
       this.aimRing.position.set(end.x, y, end.z); this.aimLine.position.set(end.x, (y + y0) / 2, end.z); this.aimLine.scale.y = Math.max(0.01, y0 - y);
-      (this.aimRing.material as THREE.MeshBasicMaterial).color.set((c.load >= 0 ? deck : ready) ? '#7dff9a' : '#ffffff');
+      (this.aimRing.material as THREE.MeshBasicMaterial).color.set((c.load >= 0 ? deck : ready) ? (this.clear ? '#ff9d2e' : '#7dff9a') : '#ffffff');
     }
 
     const to = heading(g), place = PLACES.find(p => p.dock === to), far = to ? Math.hypot(b.x - to.x, b.z - to.z) : 0; this.goal.visible = !!to && !g.job?.shining && far > (place?.dock.r ?? 12);

@@ -14,6 +14,11 @@ import { cleanCode, newCode, openRoom } from './net/transport';
 import { DECK, toWorld } from './sim/deck';
 import { Hud } from './ui/hud';
 import { CareerUi } from './ui/career';
+import { applyComfort, SettingsUi } from './ui/settings';
+import { readComfort, type Comfort } from './comfort';
+import { Cloud } from './net/cloud';
+import { CLOUD } from './net/cloud-config';
+import { Sync } from './sync';
 import { watchUpdates } from './ui/update';
 import { watchViewport } from './ui/viewport';
 
@@ -37,7 +42,7 @@ function start() {
   let career: Career = readCareer(read('career'));
   const ui = new CareerUi(document.querySelector('#hud')!);
   /** Change the career: read it afresh first, as another tab may have earned something meanwhile. */
-  const change = <T>(f: (c: Career) => T): T => { const text = read('career'); if (text) career = readCareer(text); const r = f(career); write('career', JSON.stringify(career)); ui.show(career, game, canSave); return r; };
+  const change = <T>(f: (c: Career) => T): T => { const text = read('career'); if (text) career = readCareer(text); const r = f(career); write('career', JSON.stringify(career)); ui.show(career, game, canSave); soon(5); return r; };
   void navigator.storage?.persist?.().catch(() => {});
   // ?job=3 repeats one job, ?job=3&kind=courier one of another kind; otherwise carry on where the last visit stopped
   const query = new URLSearchParams(location.search), fixed = Number(query.get('job')), asked = query.get('kind') as JobKind;
@@ -76,6 +81,23 @@ function start() {
   // --- the break bell
   const rest = new Rest(readLimit(read('rest')), read('played')); hud.showRest(rest.limit);
   hud.onRest = m => { rest.limit = m; write('rest', String(m)); };
+  // --- the career in the cloud, when this build knows one
+  const cfg = (window as any).harbourCloud ?? CLOUD, offered = !!(cfg.apiKey && cfg.projectId), settings = new SettingsUi(document.querySelector('.settings')!), loose = new Map<string, string>();
+  const shelf = { get: (k: string) => loose.get(k) ?? read(k), set: (k: string, t: string | null) => { if (t === null) { loose.delete(k); try { localStorage.removeItem(`${STORE}.${k}`); } catch { /* private mode */ } } else { write(k, t); if (canSave) loose.delete(k); else loose.set(k, t); } } };
+  const sync = new Sync(new Cloud(cfg, shelf), shelf, () => { const t = read('career'); return t ? readCareer(t) : career; }, c => { const other = JSON.stringify(c) !== JSON.stringify(career); career = c; write('career', JSON.stringify(c)); if (other) { ui.show(c, game, canSave); share(); } });
+  const showCloud = () => { const name = sync.cloud.login?.name ?? null; settings.cloud(offered, name, sync.state, sync.at); ui.offerSafe(offered && !name); };
+  /** Save within so many seconds, but outside the end of a job no more than once every two minutes. */
+  let due = 0; function soon(s: number) { sync.dirty = true; const t = s ? Math.max(Date.now() + s * 1000, sync.at + 120000) : 0; due = due && due < t ? due : t || 1; }
+  const save = () => { due = 0; void sync.run(); };
+  sync.onState = () => { if (sync.state === 'waiting') due = Date.now() + 30000; showCloud(); }; showCloud();
+  settings.onEnter = async (name, password, fresh) => { const a = await sync.enter(name, password, fresh); showCloud(); if (a === 'ok') { sound.chime(3); hud.say(fresh ? 'Account made. Your career is safe now' : 'Welcome back! This is your career'); } return a; };
+  settings.onOut = () => sync.leave(); settings.onSync = save; settings.onErase = p => sync.erase(p);
+  ui.onSafe = () => { settings.page(2); hud.openSettings(); };
+  if (offered) { save(); setInterval(() => { if (due && Date.now() >= due && !document.hidden) save(); }, 1000); addEventListener('online', save); document.addEventListener('visibilitychange', () => { if (document.hidden ? sync.dirty : Date.now() - sync.at > 60000) save(); }); }
+  // --- comfort
+  let comfort: Comfort = readComfort(read('comfort')); const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const wear = () => { const calm = comfort.calm ?? still.matches; settings.show(comfort, calm); applyComfort(comfort, calm); view.calm = calm; view.clear = comfort.clear; sound.volumes(comfort.vol); };
+  still.addEventListener('change', wear); wear();
   hud.onBoard = () => ui.openBoard();
   ui.onJob = o => { presses.push(`job:${o.kind}:${o.seed}`); buzz(20); };
   ui.onWear = f => { change(c => { c.wear[f.slot] = f.n; }); share(); if (f.slot === 'horn') sound.horn(f.n); else sound.pip(); };
@@ -85,7 +107,7 @@ function start() {
   setInterval(keep, 10000); addEventListener('pagehide', keep); document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); });
   /** The boat wears what its leader has chosen, each sailor what they have chosen. */
   const kitFor = (id: string): Kit => (id === me() ? kit() : session?.kits.get(id) ?? kitOf([]));
-  const steerWith = (t: SteerType) => { controls.steerType = t; hud.showSteerType(t); };
+  const steerWith = (t: SteerType) => { if (t === 'wheel' && comfort.hand !== 'both') { comfort = { ...comfort, hand: 'both' }; write('comfort', JSON.stringify(comfort)); wear(); } controls.steerType = t; hud.showSteerType(t); };
   let saved: string | null = null;
   try { saved = localStorage.getItem(`${STORE}.steer`); } catch { /* private mode */ }
   steerWith(saved === 'wheel' ? 'wheel' : 'stick');
@@ -95,6 +117,7 @@ function start() {
     hud.onSheetClosed = () => { if (t === 'wheel') hud.say('Double-tap the wheel to steer straight, or the lever to idle.'); hud.onSheetClosed = () => {}; };
     try { localStorage.setItem(`${STORE}.steer`, t); } catch { /* private mode */ }
   };
+  settings.onComfort = c => { const one = c.hand !== 'both' && c.hand !== comfort.hand; comfort = c; write('comfort', JSON.stringify(c)); wear(); if (one) hud.onSteerType('stick'); };
   controls.helm.onSpoke = () => { sound.tick(); buzz(5); };
   hud.onMute = () => sound.toggle();
   // iOS counts the end of a touch, not its start, as leave to play sound
@@ -127,7 +150,7 @@ function start() {
       case 'done': { // paid at once, so nothing is lost if the page closes now
         if (!game.job || paid === game.job) break;
         paid = game.job; sound.fanfare(); buzz([30, 50, 30, 50, 80]);
-        const r = change(c => reward(c, game.job!)); keep(); setTimeout(() => { if (game.job?.done) ui.payday(game, r); }, 700); break;
+        const r = change(c => reward(c, game.job!)); keep(); soon(0); setTimeout(() => { if (game.job?.done) ui.payday(game, r); }, 700); break;
       }
     }
   };
@@ -206,7 +229,7 @@ function start() {
   requestAnimationFrame(frame);
 
   // for the browser tests
-  (window as any).harbour = { rest, get career() { return career; }, game, boat, view, helm: controls.helm, get me() { return sailor(game, me()); }, get session() { return session; }, get input() { return controls.input; } };
+  (window as any).harbour = { rest, sync, sound, get career() { return career; }, game, boat, view, helm: controls.helm, get me() { return sailor(game, me()); }, get session() { return session; }, get input() { return controls.input; } };
 }
 start();
 

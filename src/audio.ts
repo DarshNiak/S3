@@ -5,6 +5,10 @@ import type { Boat } from './sim/boat';
 export class Sound {
   private ctx: AudioContext | null = null;
   private out!: GainNode; private engine!: OscillatorNode; private engine2!: OscillatorNode; private engineGain!: GainNode; private tone!: BiquadFilterNode; private rush!: GainNode;
+  private ride!: GainNode; private signals!: GainNode; private music!: GainNode; private vol = [1, 1, 1];
+  /** Sea and engine, signals and tools, music: 0…1 each. */
+  volumes(v: number[]) { this.vol = [...v]; if (this.ctx) [this.ride, this.signals, this.music].forEach((g, i) => g.gain.setTargetAtTime(v[i] ** 2, this.ctx!.currentTime, 0.03)); }
+  get levels() { return this.ctx ? [this.ride, this.signals, this.music].map(g => g.gain.value) : null; }
   private buf: AudioBuffer | null = null;
   muted = false;
   constructor() { try { this.muted = localStorage.getItem(`${STORE}.muted`) === '1'; } catch { /* private mode */ } }
@@ -16,6 +20,7 @@ export class Sound {
     const c = this.ctx;
     this.out = c.createGain(); this.out.gain.value = this.muted ? 0 : 0.8;
     this.out.connect(c.destination);
+    [this.ride, this.signals, this.music] = this.vol.map(v => { const g = c.createGain(); g.gain.value = v ** 2; g.connect(this.out); return g; });
     const buf = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), d = buf.getChannelData(0);
     let last = 0;
     for (let i = 0; i < d.length; i++) { last = last * 0.97 + (Math.random() * 2 - 1) * 0.03; d[i] = last * 6; }
@@ -24,7 +29,7 @@ export class Sound {
     const noise = (freq: number, gain: number) => {
       const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
       s.buffer = buf; s.loop = true; s.loopEnd = 4 - 4000 / c.sampleRate; f.type = 'lowpass'; f.frequency.value = freq; g.gain.value = gain;
-      s.connect(f).connect(g).connect(this.out); s.start(0, Math.random() * 3);
+      s.connect(f).connect(g).connect(this.ride); s.start(0, Math.random() * 3);
       return g;
     };
     const swell = noise(520, 0.16), lfo = c.createOscillator(), depth = c.createGain();
@@ -35,7 +40,7 @@ export class Sound {
     this.engine = c.createOscillator(); this.engine.type = 'sawtooth'; this.engine2 = c.createOscillator(); this.engine2.type = 'square';
     const half = c.createGain(); half.gain.value = 0.45;
     this.engine.connect(this.tone); this.engine2.connect(half).connect(this.tone);
-    this.tone.connect(this.engineGain).connect(this.out);
+    this.tone.connect(this.engineGain).connect(this.ride);
     this.engine.start(); this.engine2.start();
     if (c.state !== 'running') void c.resume().catch(() => {});
   }
@@ -60,15 +65,15 @@ export class Sound {
     if (kind === 2) { for (const hz of [73.4, 92.5, 110]) this.note(hz, 0, 2.4, 0.3, 'sawtooth'); return; }
     f.type = 'lowpass'; f.frequency.setValueAtTime(300, t); f.frequency.linearRampToValueAtTime(950, t + 0.12);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.3, t + 0.07); g.gain.setValueAtTime(0.3, t + 0.85); g.gain.exponentialRampToValueAtTime(0.001, t + 1.5);
-    f.connect(g).connect(this.out);
+    f.connect(g).connect(this.signals);
     for (const hz of [116.5, 146.8, 175]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(hz * 0.97, t); o.frequency.linearRampToValueAtTime(hz, t + 0.1); o.connect(f); o.start(t); o.stop(t + 1.55); }
   }
 
-  private note(hz: number, at: number, len: number, gain: number, type: OscillatorType = 'triangle') {
+  private note(hz: number, at: number, len: number, gain: number, type: OscillatorType = 'triangle', to = this.signals) {
     const c = this.ctx; if (!c) return;
     const t = c.currentTime + at, o = c.createOscillator(), g = c.createGain();
     o.type = type; o.frequency.value = hz; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.012); g.gain.exponentialRampToValueAtTime(0.001, t + len);
-    o.connect(g).connect(this.out); o.start(t); o.stop(t + len + 0.02);
+    o.connect(g).connect(this.signals); o.start(t); o.stop(t + len + 0.02);
   }
   /** The harbour bell, twice. */
   bell() { for (const at of [0, 1.1]) for (const [k, g] of [[1, 0.25], [2.02, 0.12], [2.98, 0.08], [4.1, 0.05]]) this.note(294 * k, at, 2.6 / k + 0.4, g, 'sine'); }
@@ -77,7 +82,7 @@ export class Sound {
   waltz(near: number, dt: number) {
     if (near <= 0 || this.ctx?.state !== 'running' || (this.wait -= dt) > 0) return;
     const tune = [[523, 659, 784], [698, 659, 587], [587, 698, 880], [784, 698, 587], [523, 659, 1047], [988, 880, 784], [698, 587, 494], [523, 0, 0]], low = [131, 175, 147, 196, 131, 175, 196, 131], n = this.bar++ % 8, q = 0.36, g = 0.07 * near;
-    this.wait = q * 3; this.note(low[n], 0, 0.5, g * 1.3); for (const b of [1, 2]) this.note(low[n] * 3, q * b, 0.2, g * 0.6); tune[n].forEach((hz, i) => { if (hz) this.note(hz, i * q, 0.42, g); });
+    this.wait = q * 3; this.note(low[n], 0, 0.5, g * 1.3, 'triangle', this.music); for (const b of [1, 2]) this.note(low[n] * 3, q * b, 0.2, g * 0.6, 'triangle', this.music); tune[n].forEach((hz, i) => { if (hz) this.note(hz, i * q, 0.42, g, 'triangle', this.music); });
   }
   /** Good things chime, higher with each one in a row. */
   chime(step = 0) { const n = [392, 440, 523.3, 587.3, 659.3, 784][Math.min(5, step)]; this.note(n, 0, 0.5, 0.2); this.note(n * 1.5, 0.08, 0.6, 0.16); this.note(n * 2, 0.16, 0.9, 0.12); }
@@ -92,7 +97,7 @@ export class Sound {
     const t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     s.buffer = this.buf; s.playbackRate.value = 2.2; f.type = 'bandpass'; f.frequency.setValueAtTime(1900, t); f.frequency.exponentialRampToValueAtTime(420, t + 0.5); f.Q.value = 0.5;
     g.gain.setValueAtTime(Math.min(2.2, 0.7 + force * 0.6), t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
-    s.connect(f).connect(g).connect(this.out); s.start(t, Math.random() * 2, 0.8);
+    s.connect(f).connect(g).connect(this.signals); s.start(t, Math.random() * 2, 0.8);
   }
   private clank = 0;
   /** The winch's ratchet while the rope runs; slower under a heavy load. */
@@ -107,7 +112,7 @@ export class Sound {
     const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
     o.type = 'triangle'; o.frequency.setValueAtTime(620, t); o.frequency.exponentialRampToValueAtTime(240, t + 0.03);
     g.gain.setValueAtTime(0.09, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
-    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.05);
+    o.connect(g).connect(this.signals); o.start(t); o.stop(t + 0.05);
   }
 
   bump(speed: number) {
@@ -115,7 +120,7 @@ export class Sound {
     const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
     o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.25);
     g.gain.setValueAtTime(Math.min(0.7, 0.15 + speed * 0.07), t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
-    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.4);
+    o.connect(g).connect(this.signals); o.start(t); o.stop(t + 0.4);
   }
 
   toggle(): boolean {

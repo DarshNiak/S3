@@ -28,7 +28,7 @@ const picture = (f: Find) => f.colors ? `<i class="swatch" style="background:lin
 const say = (n: number) => n.toLocaleString('en');
 
 export class CareerUi {
-  onJob: (o: Offer) => void = () => {}; onWear: (f: Find) => void = () => {}; onOpened: (f: Find) => void = () => {}; onTip: (post: Post) => void = () => {}; onTipsAgain: () => void = () => {}; onTrain: (trade: number, by: 1 | -1) => void = () => {}; onBuild: (i: number) => void = () => {};
+  onJob: (o: Offer) => void = () => {}; onWear: (f: Find) => void = () => {}; onOpened: (f: Find) => void = () => {}; onTip: (post: Post) => void = () => {}; onTipsAgain: () => void = () => {}; onTrain: (trade: number, by: 1 | -1) => void = () => {}; onBuild: (i: number) => void = () => {}; onSafe: () => void = () => {};
   private box: HTMLElement; private offers: Offer[] = []; private tipFor: Post | null = null;
   private career!: Career; private game!: Game; private canSave = true;
 
@@ -48,13 +48,14 @@ export class CareerUi {
         <div role="tabpanel" hidden><p class="small">The storm left your harbour in ruins. Coins rebuild it, and friends who sail with you see it too.</p><div class="town"></div></div>
         <div role="tabpanel" hidden><div class="finds"></div>
         <p class="odds">Every job gives one find: ${[...ODDS].reverse().map(([r, n]) => `${RARE[r].toLowerCase()} ${Math.round(n * 100)}%`).join(', ')}. Rare or better comes by the ${SURE_BY}th job at the latest. They are only for looks.</p></div>
-        <button class="plain" data-tips>Show the station tips again</button><button class="done" data-close>Back to the boat</button></dialog>`;
+        <button class="plain" data-safe hidden>Saved on this device only. Keep it safe</button><button class="plain" data-tips>Show the station tips again</button><button class="done" data-close>Back to the boat</button></dialog>`;
     const q = <T extends HTMLElement>(s: string) => this.box.querySelector<T>(s)!, paid = q<HTMLDialogElement>('.paid'), board = q<HTMLDialogElement>('.board'), log = q<HTMLDialogElement>('.log');
     q('[data-stop]').addEventListener('click', () => paid.close());
     q('[data-next]').addEventListener('click', () => { paid.close(); this.openBoard(); });
     q('[data-board]').addEventListener('click', () => { log.close(); this.openBoard(); });
     q('.log-btn').addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); this.tab(0); this.drawLog(); log.showModal(); });
     for (const b of this.box.querySelectorAll<HTMLElement>('[data-tab]')) b.addEventListener('click', () => { this.tab(Number(b.dataset.tab)); });
+    q('[data-safe]').addEventListener('click', () => { log.close(); this.onSafe(); });
     q('.rest button').addEventListener('click', () => { q('.rest').hidden = true; });
     for (const d of [board, log]) { d.querySelector('[data-close]')!.addEventListener('click', () => d.close()); d.addEventListener('click', e => { if (e.target === d) d.close(); }); }
     q('.tip button').addEventListener('click', () => this.closeTip());
@@ -65,6 +66,8 @@ export class CareerUi {
   show(c: Career, g: Game, canSave: boolean) { this.career = c; this.game = g; this.canSave = canSave; this.q('.log-btn i').textContent = points(c) > 0 ? String(points(c)) : ''; if (this.q<HTMLDialogElement>('.log').open) this.drawLog(); }
 
   private tab(n: number) { this.box.querySelectorAll('[data-tab]').forEach((b, i) => b.setAttribute('aria-selected', String(i === n))); this.box.querySelectorAll<HTMLElement>('[role=tabpanel]').forEach((p, i) => { p.hidden = i !== n; }); }
+  /** Offer the cloud to someone who has not signed in. */
+  offerSafe(on: boolean) { this.q('[data-safe]').hidden = !on; }
   /** Time for a break? Only a suggestion. */
   bell(minutes: number) { const el = this.q('.rest'); el.querySelector('p')!.textContent = `You have sailed for ${minutes} minutes. A good moment to stretch, drink something, or call it a day.`; el.hidden = false; }
   private bar(el: HTMLElement, xp: number, gained = 0) {
