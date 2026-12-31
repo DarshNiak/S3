@@ -4,7 +4,7 @@ Dec 31, 2026
 
 ## Summary
 
-**Harbour Lights** (working title) is a 3D co-op game for one to four friends, played in a browser. The crew runs one small salvage boat in a dark, storm-broken archipelago. They take short jobs, earn better gear and relight the lighthouses one by one.
+**Harbour Lights** (working title) is a 3D co-op game for one to four friends, played in a browser on a phone held upright or on a laptop. The crew runs one small salvage boat in a dark, storm-broken archipelago. They take short jobs, earn better gear and relight the lighthouses one by one.
 
 The game rests on three promises:
 
@@ -61,6 +61,25 @@ Jobs are assembled from a place, a task, the weather and a twist, such as a leak
 - **Free sailing.** Drift bottles, wrecks, caves and odd islanders reward players who ignore the job board.
 - **A living sea.** Day, night, tides and weather change the same route from one evening to the next.
 - **Permanent light.** Each relit lighthouse clears its fog, calms its water and can be seen from any open sea at night.
+
+## Platforms and controls
+
+The game runs on phones and laptops from the same link, and friends on either can share a boat. Phone screens are designed for portrait first. Landscape also works, but is never required.
+
+| | Phone, portrait | Laptop |
+| --- | --- | --- |
+| Move and steer | Thumb joystick, bottom left | WASD or arrow keys |
+| Act | One large button, bottom right, that changes with what is nearby | E or left click |
+| Look around | Drag the upper part of the screen | Move the mouse |
+| Zoom | Pinch | Mouse wheel |
+| Job card | Slim strip at the top, tap to open | Panel at the side |
+| Menus | Sheets that slide up from the bottom | Centred windows |
+
+- **Camera.** In portrait it sits higher and further back, so the deck, the load and the water ahead all fit in a narrow view.
+- **Thumb reach.** Every control used during a job sits in the lower 40% of the screen. The middle stays clear.
+- **Short work, two thumbs.** No station needs more than a joystick and one button at a time.
+- **Rotation.** Turning the phone changes the layout at once, without pausing the job.
+- **Home screen.** The game can be installed on a phone and opens full screen in portrait.
 
 ## Reward design
 
@@ -155,7 +174,7 @@ The Must rows make up the first public release: one region, four lighthouses and
 | ID | Requirement | Done when | Priority |
 | --- | --- | --- | --- |
 | R1 | Instant start | A returning player controls their character within 10 seconds of opening the page | Must |
-| R2 | Controls | Every action works with touch in portrait and landscape, and with keyboard and mouse | Must |
+| R2 | Controls | Every job can be finished on a phone in portrait without rotating it, and on a laptop with keyboard and mouse | Must |
 | R3 | Sailing | The boat rides waves, carries walking players and tips under a badly placed load | Must |
 | R4 | Job board | Three or more jobs are always on offer, with at least one of 3–5 minutes | Must |
 | R5 | Four job types | Courier, repair, salvage and relight can each be finished alone and by four players | Must |
@@ -228,7 +247,7 @@ Each milestone ends in a build on GitHub Pages that friends can open and play. T
 
 | Milestone | Adds | Move on when |
 | --- | --- | --- |
-| M0 Live page | Project setup, deploy workflow, an empty sea with one boat | The page opens from GitHub Pages on a phone |
+| M0 Live page | Project setup, deploy workflow, an empty sea with one boat | The boat can be steered from the live page on a phone in portrait and on a laptop |
 | M1 Boat toy | Waves, walking on deck, helm, winch, one salvage job | A tester plays the job again without being asked |
 | M2 Together | Join codes, up to four players, stations, pings | Two friends on different networks finish the job and want another |
 | M3 First hour | Job board, courier and repair jobs, pay, finds, first two ranks, saves | 7 of 8 testers finish a job within 5 minutes |
