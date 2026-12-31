@@ -1,5 +1,6 @@
 // One career on several devices. Each device remembers the career as it last stood in the cloud; what was earned since then is
 // added to whatever the cloud holds now. So two devices may both be played offline, and nothing is lost or counted twice.
+import { HULLS } from './sim/hulls';
 import { AGAIN_PAY, FINDS, newCareer, OIL, rankOf, readCareer, SLOTS, TOWN, type Career } from './career';
 import { SignedOut, type Answer, type Cloud, type Shelf } from './net/cloud';
 
@@ -11,9 +12,10 @@ export function merge(base: Career, mine: Career, other: Career): Career {
     oil: Math.min(OIL, Math.max(0, other.oil + mine.oil - base.oil)),
     // jobs since the last rare find: starts anew if either device found one
     dry: mine.dry < base.dry + (mine.jobs - base.jobs) ? mine.dry : other.dry + (mine.jobs - base.jobs),
-    skill: mine.skill.every((n, i) => n === base.skill[i]) ? [...other.skill] : [...mine.skill], wear: { ...other.wear } };
+    skill: mine.skill.every((n, i) => n === base.skill[i]) ? [...other.skill] : [...mine.skill], wear: { ...other.wear }, hull: Math.max(mine.hull, other.hull), home: pick(base.home, mine.home, other.home), sea: pick(base.sea, mine.sea, other.sea) };
   for (const s of SLOTS) c.wear[s] = pick(base.wear[s], mine.wear[s], other.wear[s]);
   // paid for on both devices: one of them is paid back
+  if (mine.hull > base.hull && other.hull > base.hull) c.coins += HULLS[Math.min(mine.hull, other.hull)].cost;
   TOWN.forEach((t, i) => { if (((mine.town & other.town & ~base.town) >> i) & 1) c.coins += t.cost; });
   c.coins += AGAIN_PAY * mine.has.filter(x => !base.has.includes(x) && other.has.includes(x) && FINDS.hat.find(h => h.id === x)?.rarity !== 'rank').length;
   for (let i = 1; i <= rankOf(c.xp); i++) if (!c.has.includes(`hat${i + 3}`)) c.has.push(`hat${i + 3}`);
@@ -26,7 +28,7 @@ interface Sent { n: number; mine: Career; merged: Career }
 /** What a device remembers about an account. `sent`: writes whose answer never came; the mark in the cloud tells if one landed. */
 interface Book { uid: string; device: string; n: number; base: Career; sent: Sent[] }
 export type State = 'off' | 'saving' | 'saved' | 'waiting' | 'update';
-const V = 1;
+const V = 2;
 
 export class Sync {
   state: State = 'off'; /** something here is not in the cloud yet */ dirty = false; at = 0;

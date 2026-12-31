@@ -7,7 +7,8 @@ import { heightAt } from '../sim/waves';
 import { PIER, PLACES } from '../sim/world';
 import type { Wear } from '../career';
 import type { Boat } from '../sim/boat';
-import { COATS, glow, makeBottle, makeCrane, makeGoods, makeSailor, makeSearchlight, makeWhale, makeWreck, shelf, type SailorModel } from './models';
+import { Stranded } from './regions';
+import { COATS, glow, makePump, makeBottle, makeCrane, makeGoods, makeSailor, makeSearchlight, makeWhale, makeWreck, shelf, type SailorModel } from './models';
 import { CHIMNEY, galleryAt, stairAt } from './shore';
 import { isBuilt } from '../career';
 
@@ -23,9 +24,9 @@ function beam(color: string, width: number, height: number) {
 }
 
 /** What is drawn this frame: positions between two steps, so nothing shakes against the deck. */
-export interface Look { boat: Boat; hook: { x: number; z: number }; crew: { s: Sailor; x: number; z: number }[]; /** what the boat and each sailor wear */ ship: Wear; hats: Record<string, number>; /** harbour buildings that stand */ town: number }
+export interface Look { boat: Boat; hook: { x: number; z: number }; crew: { s: Sailor; x: number; z: number }[]; /** what the boat and each sailor wear */ ship: Wear; hats: Record<string, number>; /** harbour buildings that stand */ town: number; /** the crew's best boat */ hull: number }
 /** Where cargo stands on the pier or an island. */
-function spotAt(place: number, i: number) { if (!place) return { x: PIER.x, y: 1.62, z: PIER.z1 - 2.6 - i * 1.7 }; const tower = PLACES[place].tower; if (tower !== undefined) { const p = stairAt(tower, 0.02 + i * 0.012); return { x: p.x + Math.cos(p.face) * 1.7, y: 1.75, z: p.z - Math.sin(p.face) * 1.7 }; } const s = shelf(place - 1); return { x: s.x + (i - 1) * 0.9, y: s.y, z: s.z + (i - 1) * 0.5 }; }
+function spotAt(place: number, i: number) { if (!place) return { x: PIER.x, y: 1.62, z: PIER.z1 - 2.6 - i * 1.7 }; const tower = PLACES[place].tower; if (tower !== undefined) { const p = stairAt(tower, 0.02 + i * 0.012); return { x: p.x + Math.cos(p.face) * 1.7, y: 1.75, z: p.z - Math.sin(p.face) * 1.7 }; } const s = shelf(PLACES[place].isle!); return { x: s.x + (i - 1) * 0.9, y: s.y, z: s.z + (i - 1) * 0.5 }; }
 
 interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number }
 /** Drops and sparkles. */
@@ -56,6 +57,7 @@ export class Props {
   private light = makeSearchlight(); private ray: THREE.Mesh; private pool: THREE.Mesh;
   private fire = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.42).rotateY(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff8a3c' }));
   private bottles: { mesh: THREE.Mesh; mark: THREE.Mesh; blink: number }[] = [];
+  private lost = new Stranded(); private pump = makePump(); private stroke = 0;
   private pings: { mesh: THREE.Mesh; ring: THREE.Mesh; left: number }[] = [];
   private smoke: Bits; private puff = 0; private stack = 0; clear = false; private town = 0;
   private aimRing: THREE.Mesh; private aimLine: THREE.Mesh;
@@ -71,7 +73,7 @@ export class Props {
     this.pool = new THREE.Mesh(new THREE.PlaneGeometry(LIGHT_R * 2.6, LIGHT_R * 2.6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: dot, color: '#ffdf9c', ...additive }));
     this.ray.renderOrder = this.pool.renderOrder = 3; this.fire.position.set(-0.99, DECK + 0.48, 0.35);
     this.aimRing = this.ring('#ffffff', 0.5); this.aimLine = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 4), new THREE.MeshBasicMaterial({ color: '#fff3dc', transparent: true, opacity: 0.45, fog: false }));
-    boat.add(this.crane.group, this.light.head, this.fire);
+    this.pump.group.position.set(1.32, DECK, 1.25); this.pump.group.rotation.y = Math.PI; scene.add(this.lost.group, this.lost.line); boat.add(this.pump.group, this.crane.group, this.light.head, this.fire);
     this.wreck.visible = this.goal.visible = false;
     scene.add(this.whale, this.crane.rope, this.crane.hook, this.wreck, this.goal, this.aimRing, this.aimLine, this.drops.points, this.sparks.points, this.smoke.points, this.ray, this.pool);
   }
@@ -107,7 +109,7 @@ export class Props {
       if (up) { m.group.position.set(up.x, up.y, up.z); m.group.rotation.y = up.face; m.pose(g.t, s.speed, s.post === 'lens' ? 0.7 : 0); continue; }
       m.group.position.set(x, DECK, z);
       const turn = s.face - m.group.rotation.y; m.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 18));
-      m.pose(g.t, s.speed, s.post === 'winch' ? (g.crane.moving !== 'no' ? 1 : 0.45) : s.post === 'engine' ? 0.8 : s.post === 'mend' ? (s.busy > 0 ? 1.2 : 0.5) : s.post === 'lamp' ? 0.5 : 0);
+      m.pose(g.t, s.speed, s.post === 'winch' ? (g.crane.moving !== 'no' ? 1 : 0.45) : s.post === 'engine' ? 0.8 : s.post === 'pump' ? (s.busy > 0 ? 1.1 : 0.5) : s.post === 'mend' ? (s.busy > 0 ? 1.2 : 0.5) : s.post === 'lamp' ? 0.5 : 0);
     }
   }
   /** Where someone stands in the world; null on deck. */
@@ -161,6 +163,7 @@ export class Props {
     if (g.job !== this.job) this.load(g.job);
     const t = g.t, c = g.crane; this.town = look.town;
     this.people(look, g, dt); this.lights(g, b, dt); this.smoke.update(dt); this.follow(b, t, dt, look.ship.pet === 2);
+    this.lost.update(g, toWorld(b, 0, DECK + 0.55, -3.7), t); const pumper = g.crew.find(s => s.post === 'pump'); this.pump.group.visible = g.job?.kind === 'storm'; this.stroke += ((pumper && pumper.busy > 0 ? 1 : 0) - this.stroke) * (1 - Math.exp(-dt * 16)); this.pump.arm.rotation.x = -0.35 + this.stroke * 0.8;
 
     this.crane.aim(c.x, c.z);
     const tip = toWorld(b, c.x, TIP, c.z), end = { x: hook.x, y: tip.y - c.rope, z: hook.z };

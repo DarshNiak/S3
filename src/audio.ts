@@ -4,7 +4,7 @@ import type { Boat } from './sim/boat';
 
 export class Sound {
   private ctx: AudioContext | null = null;
-  private out!: GainNode; private engine!: OscillatorNode; private engine2!: OscillatorNode; private engineGain!: GainNode; private tone!: BiquadFilterNode; private rush!: GainNode;
+  private out!: GainNode; private engine!: OscillatorNode; private engine2!: OscillatorNode; private engineGain!: GainNode; private tone!: BiquadFilterNode; private rush!: GainNode; private gale!: GainNode;
   private ride!: GainNode; private signals!: GainNode; private music!: GainNode; private vol = [1, 1, 1];
   /** Sea and engine, signals and tools, music: 0…1 each. */
   volumes(v: number[]) { this.vol = [...v]; if (this.ctx) [this.ride, this.signals, this.music].forEach((g, i) => g.gain.setTargetAtTime(v[i] ** 2, this.ctx!.currentTime, 0.03)); }
@@ -34,7 +34,7 @@ export class Sound {
     };
     const swell = noise(520, 0.16), lfo = c.createOscillator(), depth = c.createGain();
     lfo.frequency.value = 0.13; depth.gain.value = 0.08; lfo.connect(depth).connect(swell.gain); lfo.start();
-    this.rush = noise(1900, 0);
+    this.rush = noise(1900, 0); this.gale = noise(950, 0);
     this.tone = c.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.frequency.value = 200;
     this.engineGain = c.createGain(); this.engineGain.gain.value = 0;
     this.engine = c.createOscillator(); this.engine.type = 'sawtooth'; this.engine2 = c.createOscillator(); this.engine2.type = 'square';
@@ -45,13 +45,13 @@ export class Sound {
     if (c.state !== 'running') void c.resume().catch(() => {});
   }
 
-  update(b: Boat) {
+  update(b: Boat, storm = 0) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, p = Math.abs(b.power), s = Math.min(1, Math.abs(b.u) / 11), hz = 21 + p * 17 + s * 9;
     this.engine.frequency.setTargetAtTime(hz, t, 0.12); this.engine2.frequency.setTargetAtTime(hz * 1.507, t, 0.12);
     this.tone.frequency.setTargetAtTime(150 + p * 260, t, 0.12);
     this.engineGain.gain.setTargetAtTime(0.10 + p * 0.13, t, 0.12);
-    this.rush.gain.setTargetAtTime(s * s * 0.2, t, 0.25);
+    this.rush.gain.setTargetAtTime(s * s * 0.2, t, 0.25); this.gale.gain.setTargetAtTime(storm * (0.3 + 0.12 * Math.sin(t * 0.7) + 0.06 * Math.sin(t * 1.9)), t, 0.5);
   }
 
   private hornUntil = 0;

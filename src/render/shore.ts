@@ -1,8 +1,9 @@
-// The lighthouses with their stairs, lenses and fog banks, the bare rocks, and what the coins rebuild at home.
+// The lighthouses with their stairs, lenses and fog banks, and what the coins rebuild at home.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bright, random, type Game } from '../sim/game';
-import { HARBOUR, SKERRIES, TOWERS } from '../sim/world';
+import { HARBOUR, regionOf, TOWERS } from '../sim/world';
+import { landOf } from './regions';
 import { isBuilt } from '../career';
 import { box, glow, part, solid, tube } from './models';
 import { MIST } from './sky';
@@ -20,13 +21,12 @@ const LAST = TURNS * Math.PI * 2, mirrorAngle = (i: number, k: number) => home[i
 export function galleryAt(i: number, k: number) { const t = TOWERS[i], a = mirrorAngle(i, k); return { x: t.x + Math.sin(a) * 3.05, y: TOP + 0.1, z: t.z + Math.cos(a) * 3.05, face: a + Math.PI }; }
 export const lensAt = (i: number) => ({ x: TOWERS[i].x, y: TOP + 1.7, z: TOWERS[i].z });
 
-const STRIPES = [['#b8453a', '#efe4d0'], ['#3c5f86', '#e9dcc0'], ['#3f7d62', '#f0ead8'], ['#6a4f8c', '#ece6f2']];
-interface TowerModel { mirrors: { pane: THREE.Object3D; face: THREE.MeshBasicMaterial; from: number }[]; core: THREE.MeshBasicMaterial; halo: THREE.Sprite; beam: THREE.Object3D; ray: THREE.ShaderMaterial; bank: THREE.Mesh; puffs: THREE.ShaderMaterial; /** 1 = thick fog, 0 = gone */ thick: number }
+interface TowerModel { mirrors: { pane: THREE.Object3D; face: THREE.MeshBasicMaterial; from: number }[]; core: THREE.MeshBasicMaterial; group: THREE.Group; beam: THREE.Object3D; ray: THREE.ShaderMaterial; bank: THREE.Mesh; puffs: THREE.ShaderMaterial }
 
-function makeTower(i: number, map: THREE.Texture): { group: THREE.Group; model: Omit<TowerModel, 'bank' | 'puffs' | 'thick'> } {
-  const t = TOWERS[i], [c1, c2] = STRIPES[i], turn = home[i], p: THREE.BufferGeometry[] = [], at = (a: number, d: number): [number, number] => [Math.sin(turn + a) * d, Math.cos(turn + a) * d];
-  p.push(part(tube(t.r * 0.92, t.r * 1.06, 4, 15), '#5d5863', [0, -0.4, 0], [0, i, 0]), part(tube(t.r * 0.86, t.r * 0.93, 0.5, 15), '#8b867f', [0, 1.5, 0], [0, i, 0]), part(tube(7.4, 11, 1.5, 12), '#66804f', [0, 2.45, 0], [0, i * 2, 0]));
-  for (const [a, d, s] of [[2.2, 12, 3.4], [3.3, 13, 4.2], [4.3, 11.5, 2.8]]) { const [x, z] = at(a, d); p.push(part(new THREE.IcosahedronGeometry(s, 1), '#4f4b57', [x, 1.6, z], [a, s, 0], [1, 0.8, 1])); }
+function makeTower(i: number): Omit<TowerModel, 'bank' | 'puffs'> {
+  const t = TOWERS[i], land = landOf(t), region = regionOf(t), [c1, c2] = land.stripes[i % 4], turn = home[i], p: THREE.BufferGeometry[] = [], at = (a: number, d: number): [number, number] => [Math.sin(turn + a) * d, Math.cos(turn + a) * d];
+  p.push(part(tube(t.r * 0.92, t.r * 1.06, 4, 15), region ? land.rock : '#5d5863', [0, -0.4, 0], [0, i, 0]), part(tube(t.r * 0.86, t.r * 0.93, 0.5, 15), region ? land.shore : '#8b867f', [0, 1.5, 0], [0, i, 0]), part(tube(7.4, 11, 1.5, 12), region ? land.grass : '#66804f', [0, 2.45, 0], [0, i * 2, 0]));
+  for (const [a, d, s] of [[2.2, 12, 3.4], [3.3, 13, 4.2], [4.3, 11.5, 2.8]]) { const [x, z] = at(a, d); p.push(part(new THREE.IcosahedronGeometry(s, 1), region ? land.rock : '#4f4b57', [x, 1.6, z], [a, s, 0], [1, 0.8, 1])); }
   for (let k = 0; k < 6; k++) { const y0 = FOOT + (k * H) / 6, y1 = FOOT + ((k + 1) * H) / 6; p.push(part(tube(wide(y1), wide(y0), H / 6, 16), k % 2 ? c2 : c1, [0, (y0 + y1) / 2, 0])); }
   { const [x, z] = at(2.6, 5.4); p.push(part(box(4.6, 3, 3.6), c2, [x, FOOT + 1.3, z], [0, turn + 2.6, 0]), part(new THREE.ConeGeometry(3.6, 2, 4), c1, [x, FOOT + 3.8, z], [0, turn + 2.6 + Math.PI / 4, 0])); }
   { const [x, z] = at(0, 15.5); p.push(part(box(2.6, 0.2, 6), '#94683f', [x, 1.5, z], [0, turn, 0])); }
@@ -44,9 +44,16 @@ function makeTower(i: number, map: THREE.Texture): { group: THREE.Group; model: 
     const [x, z] = at(s * 0.42, 2.75), y = FOOT + H * 0.86; p.push(part(tube(0.72, 0.72, 0.2, 14), '#fff6dc', [x, y, z], [Math.PI / 2, 0, -(turn + s * 0.42)]), part(tube(0.34, 0.34, 0.3, 12), '#22262c', [x * 1.03, y, z * 1.03], [Math.PI / 2, 0, -(turn + s * 0.42)]), part(new THREE.ConeGeometry(0.5, 1.3, 5), c1, [at(s * 0.7, 2)[0], TOP + 4.7, at(s * 0.7, 2)[1]]));
   }
   if (i === 3) p.push(part(new THREE.TorusGeometry(0.9, 0.2, 7, 16, 4.2), '#ffe9a8', [0, TOP + 6.6, 0], [0, turn, 1.1]));
+  if (region) { // its own sign on the roof: a sun, a tooth, a wave, a bolt, a star of ice
+    const y = TOP + 6.5; if (region === 1) p.push(part(new THREE.SphereGeometry(0.6, 10, 8), '#ffd23f', [0, y, 0]), ...[0, 1, 2, 3, 4, 5, 6, 7].map(k => part(new THREE.ConeGeometry(0.14, 0.7, 4), '#f0a030', [Math.sin(k * 0.785) * 0.95 * Math.cos(turn), y + Math.cos(k * 0.785) * 0.95, -Math.sin(k * 0.785) * 0.95 * Math.sin(turn)], [0, turn, -k * 0.785])));
+    if (region === 2) p.push(...[-0.55, 0, 0.55].map((q, k) => part(new THREE.ConeGeometry(0.35, k === 1 ? 2.2 : 1.4, 5), '#cfd6dc', [q * Math.cos(turn), y + (k === 1 ? 0.2 : -0.2), -q * Math.sin(turn)])));
+    if (region === 3) p.push(part(new THREE.SphereGeometry(0.75, 11, 8), '#3b7fb0', [0, y - 0.1, 0], [0, turn, 0], [0.8, 0.7, 1.4]), ...[-1, 1].map(q => part(new THREE.ConeGeometry(0.35, 0.9, 4), '#3b7fb0', [-Math.sin(turn) * 1.25 + q * 0.4 * Math.cos(turn), y + 0.5, -Math.cos(turn) * 1.25 - q * 0.4 * Math.sin(turn)], [0, turn, -q * 0.7], [1, 1, 0.35])));
+    if (region === 4) p.push(part(box(0.35, 1.3, 0.2), '#ffd23f', [0.22 * Math.cos(turn), y + 0.6, -0.22 * Math.sin(turn)], [0, turn, -0.45]), part(box(0.9, 0.28, 0.2), '#ffd23f', [0, y, 0], [0, turn, 0.2]), part(box(0.3, 1.3, 0.2), '#ffd23f', [-0.2 * Math.cos(turn), y - 0.6, 0.2 * Math.sin(turn)], [0, turn, -0.45]));
+    if (region === 5) p.push(...[0, 1, 2].map(k => part(box(0.18, 2.1, 0.18), '#dff3ff', [0, y + 0.3, 0], [0, turn, k * 1.047])), part(tube(8, 10.5, 0.5, 12), '#ffffff', [0, 3.15, 0]));
+  }
   const group = new THREE.Group(); group.position.set(t.x, 0, t.z); group.add(solid(p, false));
-  const core = new THREE.MeshBasicMaterial({ color: '#4a5058' }), bulb = new THREE.Mesh(tube(0.42, 0.42, 1.3, 12), core), halo = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: '#ffe0a0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-  bulb.position.y = halo.position.y = TOP + 1.7; halo.scale.setScalar(26); halo.visible = false;
+  const core = new THREE.MeshBasicMaterial({ color: '#4a5058' }), bulb = new THREE.Mesh(tube(0.42, 0.42, 1.3, 12), core);
+  bulb.position.y = TOP + 1.7;
   const mirrors = [0, 1, 2].map(k => {
     const a = mirrorAngle(i, k), pane = new THREE.Group(), face = new THREE.MeshBasicMaterial({ color: '#66727d' }), glass = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.06, 18).rotateX(Math.PI / 2), face);
     glass.scale.y = 1.35; pane.add(glass, solid([part(new THREE.TorusGeometry(0.52, 0.06, 6, 20), '#e8b84a', [0, 0, 0], [0, 0, 0], [1, 1.35, 1]), part(tube(0.05, 0.05, 0.9, 6), '#8a6a2e', [0, -1.05, 0])], false));
@@ -57,8 +64,8 @@ function makeTower(i: number, map: THREE.Texture): { group: THREE.Group; model: 
     vertexShader: 'varying float d; void main() { d = length(position.xz) / 460.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'varying float d; uniform float a; void main() { gl_FragColor = vec4(vec3(1.0, 0.85, 0.55) * a * 0.2 * pow(max(0.0, 1.0 - d), 1.6), 1.0); }' });
   const beam = new THREE.Mesh(mergeGeometries([cone(1), cone(-1)]), ray); beam.position.y = TOP + 1.7; beam.rotation.order = 'YXZ'; beam.visible = false; beam.renderOrder = 3; beam.frustumCulled = false;
-  group.add(bulb, halo, beam);
-  return { group, model: { mirrors, core, halo, beam, ray } };
+  group.add(bulb, beam);
+  return { group, mirrors, core, beam, ray };
 }
 
 /** A bank of soft puffs that always face the camera. They thin out close by, where the air itself is grey. */
@@ -77,10 +84,6 @@ function makeBank(i: number): { bank: THREE.Mesh; puffs: THREE.ShaderMaterial } 
         p.xy += corner.xy * vec2(1.35, 0.72) * corner.z * (k > 0.0 ? 1.0 : 0.0); gl_Position = projectionMatrix * p; }`,
     fragmentShader: 'uniform vec3 c; varying vec2 q; varying float k; void main() { float r = max(0.0, 1.0 - dot(q, q)); gl_FragColor = vec4(c, k * r * r); }' });
   const bank = new THREE.Mesh(g, puffs); bank.position.set(f.x, 0, f.z); bank.renderOrder = 6; return { bank, puffs };
-}
-
-function makeSkerries() {
-  return solid(SKERRIES.flatMap(({ x, z, r }, i) => [part(new THREE.IcosahedronGeometry(r, 1), '#4a4652', [x, -0.6, z], [i, i * 2, 0], [1, 0.85, 1]), part(new THREE.IcosahedronGeometry(r * 0.55, 1), '#5c5763', [x + r * 0.4, 0.4, z - r * 0.3], [0, i, 0]), part(new THREE.SphereGeometry(0.5, 7, 5), '#e9e6dc', [x, r * 0.8 - 0.5, z], [0, 0, 0], [1, 0.3, 1])]), false);
 }
 
 // ---------------------------------------------------------------- the harbour the coins rebuild
@@ -106,26 +109,35 @@ function makeTown(): { group: THREE.Group; houses: House[] } {
   const legs = solid([-1, 1].flatMap(s => [-1, 1].map(q => part(tube(0.18, 0.24, 11.4, 6), '#f6eedd', [9.5 + s * 2.6, 6.6, -7 + q * 1.1], [0, 0, s * 0.46]))), false); group.add(wheel, legs);
   const big = put([...[-0.7, 0.7].map(z => part(new THREE.TorusGeometry(R, 0.13, 5, 36), '#f6eedd', [0, 0, z])), ...Array.from({ length: 8 }, (_, i) => part(tube(0.07, 0.07, R * 2, 5), '#d9cdb8', [0, 0, i % 2 ? 0.7 : -0.7], [0, 0, (i * Math.PI) / 8])), part(tube(0.4, 0.4, 2, 10), '#e8b84a', [0, 0, 0], [Math.PI / 2, 0, 0]), ...Array.from({ length: 12 }, (_, i) => part(new THREE.SphereGeometry(0.85, 9, 7), colors[i % 4], [Math.sin(i * 0.5236) * R, Math.cos(i * 0.5236) * R, 0], [0, 0, 0], [1, 1, 0.8]))],
     Array.from({ length: 24 }, (_, i) => lamp(Math.sin(i * 0.2618 + 0.13) * R, Math.cos(i * 0.2618 + 0.13) * R, 0.85, 0.16)), wheel, wheel);
-  houses.push(big); (big as House & { legs?: THREE.Mesh }).legs = legs;
+  houses.push(big,
+    // a slipway with a new boat on it
+    put([part(box(3.4, 0.4, 9), '#94683f', [-17.6, -0.6, 11.5], [0.22, -0.5, 0]), part(new THREE.SphereGeometry(1, 12, 6, 0, 7, Math.PI / 2, Math.PI / 2), '#3f8f86', [-16.6, 2.3, 9.4], [0.22, -0.5, 0], [1.2, 1.5, 3]), ...[-1, 1].flatMap(s => [0, 1, 2].map(k => part(tube(0.09, 0.09, 3.6, 5), '#c99860', [-16.6 + s * 1.7 + (k - 1) * -0.9, 1.6, 9.4 + s * 0.8 + (k - 1) * 1.7]))), part(tube(0.2, 0.25, 6.5, 7), '#e0a13a', [-19.4, 3.2, 7.6]), part(box(0.25, 0.25, 5), '#e0a13a', [-18.2, 6.4, 9.4], [0, 0.55, 0])], [lamp(-19.4, 6.8, 7.6, 0.24), lamp(-17.1, 6.1, 11.4, 0.18)]),
+    // the house on the hill: two gables, a balcony, a flag
+    put([part(box(6.4, 4.4, 4.6), '#f3e6cc', [-1.5, 4.8, -12.5]), part(tube(2.95, 2.95, 7, 3), '#7a2f3a', [-1.5, 7.9, -12.5], [0, 0, Math.PI / 2], [1, 1, 1]), part(tube(1.5, 1.7, 7.5, 9), '#e9d9bd', [3, 6, -12]), part(new THREE.ConeGeometry(2, 2.8, 9), '#7a2f3a', [3, 11.1, -12]), part(box(4, 0.2, 1.4), '#8a5a34', [-2, 5, -9.6]), part(tube(0.07, 0.07, 3.4, 5), '#f6eedd', [3, 14, -12]), part(box(1.9, 1, 0.06), '#e8b84a', [4, 15, -12])], [...[-3.4, -1.5, 0.4].flatMap(x => [part(box(0.9, 1.1, 0.1), '#ffffff', [x, 3.9, -10.17]), part(box(0.9, 1.1, 0.1), '#ffffff', [x, 5.9, -10.17])]), part(box(0.8, 1.2, 0.1), '#ffffff', [3, 8.2, -10.42])]));
+  (big as House & { legs?: THREE.Mesh }).legs = legs;
   return { group, houses };
 }
 
 export class Shore {
-  readonly group = new THREE.Group(); private towers: TowerModel[]; private town = makeTown(); private shown = -1; private ready = false; private pale = new THREE.Color();
+  readonly group = new THREE.Group(); private towers: (TowerModel | null)[] = TOWERS.map(() => null); /** 1 = thick fog, 0 = gone */ private thick = TOWERS.map(() => 1); private halos: THREE.Sprite[]; private town = makeTown(); private shown = -1; private ready = false; private pale = new THREE.Color();
   constructor() {
     const map = glow();
-    this.towers = TOWERS.map((_, i) => { const { group, model } = makeTower(i, map), { bank, puffs } = makeBank(i); this.group.add(group, bank); return { ...model, bank, puffs, thick: 1 }; });
-    this.group.add(makeSkerries(), this.town.group);
+    // a lit lamp can be seen from anywhere, so its glow is always there; the tower itself is built when the boat comes near
+    this.halos = TOWERS.map(t => { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: '#ffe0a0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); h.position.set(t.x, TOP + 1.7, t.z); h.visible = false; return h; });
+    this.group.add(...this.halos, this.town.group);
   }
   /** How thick the air is at a place, 0…1. */
-  mistAt(x: number, z: number) { return this.towers.reduce((m, t, i) => { const f = TOWERS[i].fog, k = Math.min(1, Math.max(0, (f.r + 15 - Math.hypot(x - f.x, z - f.z)) / 55)); return Math.max(m, t.thick * k * k * (3 - 2 * k)); }, 0); }
+  mistAt(x: number, z: number) { return this.thick.reduce((m, thick, i) => { const f = TOWERS[i].fog, k = Math.min(1, Math.max(0, (f.r + 15 - Math.hypot(x - f.x, z - f.z)) / 55)); return Math.max(m, thick * k * k * (3 - 2 * k)); }, 0); }
   update(g: Game, town: number, t: number, dt: number) {
-    const j = g.job;
-    this.towers.forEach((m, i) => {
+    const j = g.job, b = g.boat; let built = false;
+    TOWERS.forEach((p, i) => {
       const lit = !!((g.lit >> i) & 1), here = j && j.tower === i && !j.done ? j : null;
-      m.thick = this.ready ? Math.max(0, Math.min(1, m.thick + (lit ? -dt / 6 : dt / 2))) : lit ? 0 : 1;
-      const on = 1 - m.thick; m.bank.visible = m.thick > 0.01; m.puffs.uniforms.a.value = m.thick;
-      m.beam.visible = m.halo.visible = lit; m.beam.rotation.y = t * 0.42 + i * 1.4; m.ray.uniforms.a.value = Math.min(1, on * 2 + 0.15); m.halo.scale.setScalar(20 + Math.min(1, on * 3) * 14 + Math.sin(t * 2.1) * 1.2); m.core.color.set(lit ? '#fff3cf' : '#4a5058');
+      this.thick[i] = this.ready ? Math.max(0, Math.min(1, this.thick[i] + (lit ? -dt / 6 : dt / 2))) : lit ? 0 : 1;
+      const thick = this.thick[i], halo = this.halos[i], far = Math.hypot(p.x - b.x, p.z - b.z), near = far < 1500; halo.visible = lit; halo.scale.setScalar((20 + Math.min(1, (1 - thick) * 3) * 14 + Math.sin(t * 2.1) * 1.2) * (1 + Math.max(0, far - 700) / 900));
+      if (near && !this.towers[i] && (!built || far < 300)) { built = true; const made = { ...makeTower(i), ...makeBank(i) }; this.towers[i] = made; this.group.add(made.group, made.bank); } // one a frame, so nothing stutters
+      const m = this.towers[i]; if (!m) return; m.group.visible = near;
+      const on = 1 - thick; m.bank.visible = near && thick > 0.01; m.puffs.uniforms.a.value = thick; if (!near) return;
+      m.beam.visible = lit; m.beam.rotation.y = t * 0.42 + i * 1.4; m.ray.uniforms.a.value = Math.min(1, on * 2 + 0.15); m.core.color.set(lit ? '#fff3cf' : '#4a5058');
       m.mirrors.forEach((q, k) => { const s = here?.mirrors[k], b = lit || s?.set ? 1 : s ? bright(s) : 0.1; q.face.color.set('#4d5862').lerp(this.pale.set('#fff1c4'), b * b); q.pane.rotation.y = q.from + (s && !s.set ? (s.a - s.want) * 1.2 : 0); });
     });
     if (town !== this.shown) { // not built yet: a grey shape that shows what could be

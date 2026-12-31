@@ -8,7 +8,7 @@ Dec 31, 2026
 
 The game rests on three promises:
 
-- **A job fits a coffee break.** Every job shows its length up front: 3–5, 8–12 or 20–30 minutes.
+- **A job fits a coffee break.** Every job shows its length up front: from 3–5 to 10–15 minutes.
 - **Every job leaves a mark.** Repaired harbours stay repaired, and a relit lighthouse shines across the sea for good.
 - **A career lasts most of a year.** Climbing from Deckhand to Harbourmaster takes about 100 hours, or roughly 10 months at 20 minutes a day.
 
@@ -33,7 +33,7 @@ The game succeeds if friends come back by choice, week after week, and feel good
 
 ## World and core loop
 
-The world is one continuous stretch of sea, about 4 × 4 km, with 40 islands in six regions and 24 dark lighthouses. Players can sail anywhere their boat can survive. Fog and rough water, not locked doors, mark what is still too hard.
+The world is one continuous stretch of sea, about 4 × 4 km, with 24 dark lighthouses and 43 islands in home waters and five regions around them, plus one uncharted region. Players can sail anywhere their boat can survive. Fog and rough water, not locked doors, mark what is still too hard.
 
 ```mermaid
 flowchart LR
@@ -50,8 +50,8 @@ flowchart LR
 | Courier run | Load cargo, keep it dry, deliver it whole | 3–5 min |
 | Harbour repair | Patch pipes, re-wire lamps, rebuild a pier | 3–5 min |
 | Salvage | Find a wreck, winch the load aboard, balance the boat | 8–12 min |
-| Rescue | Reach a stranded boat before the weather turns, then tow it home | 8–12 min |
-| Storm run | Cross a region in heavy seas with every hand busy | 20–30 min |
+| Rescue | Reach a stranded boat before the weather turns, then tow it home | 5–8 min |
+| Storm run | Cross a region in heavy seas with every hand busy | 6–15 min |
 | Relight | The last step of a lighthouse: climb it, fix the lens, light it | 5–10 min |
 
 Jobs are assembled from a place, a task, the weather and a twist, such as a leaking hull or a cargo of nervous goats. A crew can leave mid-job, and the job waits at its last checkpoint.
@@ -130,7 +130,7 @@ A career has eight ranks and takes about 100 hours. Ranks come quickly at first:
 | --- | --- | --- | --- |
 | Deckhand | 0 | Start | Courier runs, repairs, salvage |
 | Bosun’s Mate | 200 | 0.5 h | Big wrecks, a mate’s cap |
-| Bosun | 900 | 2 h | Relight jobs, night work |
+| Bosun | 900 | 2 h | Relight jobs |
 | Skipper | 2,700 | 6 h | Tugboat, rescue jobs, second region |
 | Salvor | 6,750 | 15 h | Deep wrecks, crane, storm runs |
 | Captain | 13,500 | 30 h | Cutter, two jobs in one trip |

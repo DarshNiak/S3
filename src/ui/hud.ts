@@ -18,11 +18,12 @@ const FIRE = icon('<path d="M12 3c1 4 5 5.500 5 10.500a5 5 0 0 1-10 0c0-2 1-3 2-
 const LAMP = icon('<path d="M4 9h6l4-3v12l-4-3H4zM18 8l3-1.500M18 12h3.500M18 16l3 1.500M7 15v5"/>');
 const HAMMER = icon('<path d="M14 4 6.500 8l2 4L16 8zM11.500 9.500 19 20M16 8l3-1-2-4-3 1"/>');
 const STAIRS = icon('<path d="M4 20h4v-4h4v-4h4V8h4M6 11V4m-3 3 3-3 3 3"/>'), MIRROR = icon('<ellipse cx="12" cy="10" rx="5" ry="7"/><path d="M12 17v4M8 21h8M10 8l3-2"/>'), LOCK = icon('<path d="m5 12.500 4.500 4.500L19 7"/>');
+const ROPE = icon('<circle cx="12" cy="12" r="4"/><path d="M8 12c0-3 2-6 6-6h7M16 12c0 3-2 6-6 6H3"/>'), PUMP = icon('<path d="M12 3c4 5 6 7.500 6 11a6 6 0 0 1-12 0c0-3.500 2-6 6-11z"/><path d="M9 15a3 3 0 0 0 3 3"/>');
 const HELM = icon('<circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.2"/><path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4m0-13.4L5.3 18.7"/>');
-const ACTS: Record<Exclude<Action, null>, [string, string]> = { walk: [WALK, 'Walk'], steer: [HELM, 'Steer'], crane: [CRANE, 'Crane'], lower: [DOWN, 'Lower'], raise: [UP, 'Raise'], engine: [FIRE, 'Engine'], stoke: [FIRE, 'Stoke'], lamp: [LAMP, 'Light'], mend: [HAMMER, 'Repair'], strike: [HAMMER, 'Hit'], climb: [STAIRS, 'Climb'], tune: [MIRROR, 'Mirror'], lock: [LOCK, 'Lock'], ignite: [FIRE, 'Light it!'] };
+const ACTS: Record<Exclude<Action, null>, [string, string]> = { walk: [WALK, 'Walk'], steer: [HELM, 'Steer'], crane: [CRANE, 'Crane'], lower: [DOWN, 'Lower'], raise: [UP, 'Raise'], engine: [FIRE, 'Engine'], stoke: [FIRE, 'Stoke'], lamp: [LAMP, 'Light'], mend: [HAMMER, 'Repair'], strike: [HAMMER, 'Hit'], climb: [STAIRS, 'Climb'], tune: [MIRROR, 'Mirror'], lock: [LOCK, 'Lock'], ignite: [FIRE, 'Light it!'], tow: [ROPE, 'Tow'], bail: [PUMP, 'Pump'], pump: [PUMP, 'Pump!'] };
 const CREW = icon('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-4 2.5-6.5 6-6.5s6 2.5 6 6.5M16 5.2a3 3 0 0 1 0 5.7M17.5 14c2.3.7 3.5 2.8 3.5 6"/>');
 export const EMOTES = ['👋', '👍', '😂', '❤️'];
-const POSTS = { helm: 'At the wheel', walk: 'On deck', winch: 'On the crane', engine: 'Stoking', lamp: 'On the light', mend: 'Mending', climb: 'On the tower', lens: 'At the mirrors' };
+const POSTS = { helm: 'At the wheel', walk: 'On deck', winch: 'On the crane', engine: 'Stoking', lamp: 'On the light', mend: 'Mending', climb: 'On the tower', lens: 'At the mirrors', pump: 'Pumping' };
 export interface CrewState { code: string; state: 'off' | 'finding' | 'on'; me: string; waited: number; link: Link | null }
 export interface Label { id: string; name: string; coat: number; x: number; y: number }
 const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 19 20l-7-4-7 4z" fill="currentColor"/></svg>';
@@ -155,7 +156,7 @@ export class Hud {
     }
     const { text, to } = guide(g, me), j = g.job, off = !j || j.done;
     const far = to ? Math.round(Math.hypot(to.x - b.x, to.z - b.z)) : 0;
-    const pips = j ? [...j.loads.map(l => l.at), ...j.lamps.map(l => (l.fix === 1 ? 'home' : l.fix ? 'hook' : 'quay')), ...j.mirrors.map(m => (m.set ? 'home' : 'quay'))].map(at => `<i class="${at}"></i>`).join('') : '', line = `${text}|${far > 12 ? far : ''}|${pips}|${off}`;
+    const pips = j ? [...j.loads.map(l => l.at), ...j.lamps.map(l => (l.fix === 1 ? 'home' : l.fix ? 'hook' : 'quay')), ...j.mirrors.map(m => (m.set ? 'home' : 'quay')), ...(j.tow ? [j.done ? 'home' : j.tow.on ? 'hook' : 'quay'] : [])].map(at => `<i class="${at}"></i>`).join('') + (j.kind === 'storm' && !j.done ? `<i class="wet${j.water > 0.55 ? ' much' : ''}" title="Water in the boat"><b style="width:${Math.round(j.water * 20) * 5}%"></b></i>` : '') : '', line = `${text}|${far > 12 ? far : ''}|${pips}|${off}`;
     if (line !== this.lastJob) {
       this.lastJob = line; const q = (c: string) => this.hint.querySelector<HTMLElement>(c)!;
       if (q('.todo').textContent !== text) q('.todo').textContent = text;

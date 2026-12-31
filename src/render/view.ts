@@ -4,9 +4,10 @@ import { DECK, toWorld } from '../sim/deck';
 import { sailor, type Game, type Post } from '../sim/game';
 import { Props, type Look } from './props';
 import { heightAt } from '../sim/waves';
-import { BUOYS, TOWERS } from '../sim/world';
+import { BUOYS, regionOf, seaWord, TOWERS } from '../sim/world';
+import { Floes, Lands, Rain } from './regions';
 import type { Controls } from '../input';
-import { makeBoat, makeBuoys, makeHarbour, makeIsles } from './models';
+import { makeBoat, makeBuoys, makeHarbour } from './models';
 import { lensAt, Shore } from './shore';
 import { floatOn, Sea } from './sea';
 import { AIR, HAZE, makeSky, MIST, SUN } from './sky';
@@ -16,7 +17,7 @@ const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 /** Portrait sees a narrow slice, so the camera goes higher and further back, with a taller lens. */
 export function framing(w: number, h: number, post: Post = 'helm') {
   if (post === 'lamp') return h > w ? { dist: 27, pitch: 0.5, fov: 60, lift: 1 } : { dist: 21, pitch: 0.42, fov: 50, lift: 1 };
-  if (post === 'walk' || post === 'engine') return h > w ? { dist: 10.5, pitch: 0.62, fov: 58, lift: 0 } : { dist: 8, pitch: 0.55, fov: 48, lift: 0.2 };
+  if (post === 'walk' || post === 'engine' || post === 'pump') return h > w ? { dist: 10.5, pitch: 0.62, fov: 58, lift: 0 } : { dist: 8, pitch: 0.55, fov: 48, lift: 0.2 };
   if (post === 'climb') return h > w ? { dist: 13, pitch: 0.3, fov: 60, lift: 1 } : { dist: 11, pitch: 0.26, fov: 50, lift: 0.8 };
   if (post === 'lens') return h > w ? { dist: 7.5, pitch: 0.24, fov: 58, lift: 0.7 } : { dist: 6.5, pitch: 0.2, fov: 48, lift: 0.6 };
   if (post === 'mend') return h > w ? { dist: 13, pitch: 0.55, fov: 58, lift: 0.3 } : { dist: 10, pitch: 0.48, fov: 48, lift: 0.4 };
@@ -31,7 +32,7 @@ export class View {
   private boat = makeBoat();
   private sea = new Sea();
   private sky = makeSky(); private shore = new Shore(); private mist = 0; private high = 0; private fog = new THREE.Fog(HAZE.getHex(), 180, 1500);
-  private buoys = makeBuoys();
+  private buoys = makeBuoys(); private lands = new Lands(); private floes = new Floes(); private rain = new Rain(); private hemi = new THREE.HemisphereLight('#b9cdec', '#5b5148', 1.9); private gloom = new THREE.Color('#5d6875');
   private sun = new THREE.DirectionalLight('#ffd2a0', 2.6);
   private back = 0; private orbit = 0; private tilt = 0; private zoom = 1; private idle = 9;
   private frame = framing(1, 1); private size = { w: 1, h: 1 }; private post: Post = 'helm'; private focus = new THREE.Vector3(); private spot = new THREE.Vector3();
@@ -50,7 +51,7 @@ export class View {
     this.sun.shadow.mapSize.set(1024, 1024);
     const s = this.sun.shadow.camera; s.left = s.bottom = -7; s.right = s.top = 7; s.near = 5; s.far = 60;
     this.sun.shadow.normalBias = 0.05;
-    this.scene.add(this.sky, this.sea.group, this.boat.group, makeHarbour(), this.shore.group, makeIsles(), ...this.buoys.map(b => b.group), this.sun, this.sun.target, new THREE.HemisphereLight('#b9cdec', '#5b5148', 1.9));
+    this.scene.add(this.sky, this.sea.group, this.boat.group, makeHarbour(), this.shore.group, this.lands.group, this.floes.mesh, this.rain.lines, ...this.buoys.map(b => b.group), this.sun, this.sun.target, this.hemi);
     this.props = new Props(this.scene, this.boat.group);
     const fill = new THREE.DirectionalLight('#a9c4ea', 0.9); fill.position.set(0.5, 0.7, -1); this.scene.add(fill);
   }
@@ -116,8 +117,10 @@ export class View {
     this.boat.flag.rotation.y = Math.sin(t * 7) * 0.22 + 0.15;
     this.boat.lamp.scale.setScalar(2.1 + Math.sin(t * 3.1) * 0.12);
     const dark = game.job && !game.job.done ? game.job.lamps : [];
-    this.buoys.forEach((o, i) => { const l = dark.find(l => l.buoy === i); o.light(!l || l.fix === 1, l?.fix ?? 1); floatOn(o.group, BUOYS[i].x, BUOYS[i].z, t, 1.6); });
-    this.boat.wear(look.ship); this.shore.update(game, look.town, t, dt);
+    this.buoys.forEach((o, i) => { const p = BUOYS[i]; o.group.visible = Math.hypot(p.x - b.x, p.z - b.z) < (regionOf(p) ? 650 : 900); if (!o.group.visible) return; const l = dark.find(l => l.buoy === i); o.light(!l || l.fix === 1, l?.fix ?? 1); floatOn(o.group, BUOYS[i].x, BUOYS[i].z, t, 1.6); });
+    this.boat.wear(look.ship, look.hull); this.lands.update(b, seaWord()); this.floes.update(b, t, dt);
+    const storm = game.storm; AIR.uDark.value = storm; this.sun.intensity = 2.6 * (1 - 0.72 * storm); this.hemi.intensity = 1.9 * (1 - 0.28 * storm);
+    this.shore.update(game, look.town, t, dt);
     this.sea.update(b, t, dt); this.props.update(game, me, look, dt);
     this.sun.target.position.set(b.x, b.y + 1, b.z); this.sun.position.copy(this.sun.target.position).addScaledVector(SUN, 30);
 
@@ -127,7 +130,7 @@ export class View {
     for (const n of ['dist', 'pitch', 'fov', 'lift'] as const) f[n] += (to[n] - f[n]) * k;
     if (Math.abs(this.camera.fov - f.fov) > 0.01) { this.camera.fov = f.fov; this.camera.updateProjectionMatrix(); }
     const s = mine ?? { x: 0, z: 0 }, cr = game.crane, l = game.lamp;
-    const at = show ? lensAt(j!.tower) : up ? { x: up.x, y: up.y + 0.9, z: up.z } : this.post === 'walk' || this.post === 'engine' || this.post === 'mend' ? toWorld(b, s.x, DECK + 0.8, s.z) : this.post === 'lamp' ? toWorld(b, l.x * 0.35, 1, l.z * 0.35) : this.post === 'winch' ? toWorld(b, cr.x * 0.55, DECK + 0.6, -1.7 + (cr.z + 1.7) * 0.5) : { x: b.x, y: b.y * 0.5, z: b.z };
+    const at = show ? lensAt(j!.tower) : up ? { x: up.x, y: up.y + 0.9, z: up.z } : this.post === 'walk' || this.post === 'engine' || this.post === 'mend' || this.post === 'pump' ? toWorld(b, s.x, DECK + 0.8, s.z) : this.post === 'lamp' ? toWorld(b, l.x * 0.35, 1, l.z * 0.35) : this.post === 'winch' ? toWorld(b, cr.x * 0.55, DECK + 0.6, -1.7 + (cr.z + 1.7) * 0.5) : { x: b.x, y: b.y * 0.5, z: b.z };
     // the point looked at is kept relative to the boat, so gliding never lags behind a moving boat
     this.focus.x += (at.x - b.x - this.focus.x) * k; this.focus.y += (at.y - this.focus.y) * (this.calm && !up && !show && this.high < 0.05 ? 1 - Math.exp(-dt * 0.35) : k); this.focus.z += (at.z - b.z - this.focus.z) * k;
     const fx = b.x + this.focus.x, fy = this.focus.y, fz = b.z + this.focus.z, a = this.back + this.orbit, p = f.pitch + this.tilt, d = f.dist * this.zoom * (1 + (this.calm ? 0 : 0.1 * clamp(b.u / 11, 0, 1)));
@@ -139,7 +142,7 @@ export class View {
     // the air: grey inside a fog bank, a little clearer with the searchlight on or from high up
     const m = this.shore.mistAt(b.x, b.z) * (1 - 0.55 * clamp((cam.position.y - 14) / 16, 0, 1)); this.mist += (m - this.mist) * (1 - Math.exp(-dt * 1.5));
     const see = AIR.uSee.value += ((game.lamp.on ? 165 : 100) - AIR.uSee.value) * (1 - Math.exp(-dt * 2)); AIR.uMist.value = this.mist;
-    this.fog.color.copy(HAZE).lerp(MIST, Math.min(1, this.mist * 1.6)); this.fog.near = 180 * (1 - this.mist) + 8 * this.mist; this.fog.far = 1500 ** (1 - this.mist) * see ** this.mist;
+    this.fog.color.copy(HAZE).lerp(this.gloom, storm * 0.9).lerp(MIST, Math.min(1, this.mist * 1.6)); this.fog.near = (180 - 110 * storm) * (1 - this.mist) + 8 * this.mist; this.fog.far = (1500 - 650 * storm) ** (1 - this.mist) * see ** this.mist; this.rain.update(t, storm, cam.position);
     this.renderer.render(this.scene, cam);
   }
 }

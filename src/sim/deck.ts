@@ -11,7 +11,7 @@ export const AFT = -3.86, FORE = 3.5;
 const HOUSE = { x: 0.86, z0: -0.22, z1: 1.72 };
 export const CRANE = { x: 0, z: -1.5, r: 0.42 };
 /** Where you stand to work. */
-export const HELM_SPOT = { x: 0, z: -0.5 }, WINCH_SPOT = { x: 0.85, z: -1.5 }, ENGINE_SPOT = { x: -1.2, z: 0.35 }, LAMP_SPOT = { x: 0, z: 2.4 };
+export const HELM_SPOT = { x: 0, z: -0.5 }, WINCH_SPOT = { x: 0.85, z: -1.5 }, ENGINE_SPOT = { x: -1.2, z: 0.35 }, LAMP_SPOT = { x: 0, z: 2.4 }, PUMP_SPOT = { x: 1.2, z: 0.6 };
 /** Where the searchlight stands. */
 export const LAMP = { x: 0, y: DECK + 1.15, z: 3.0 };
 

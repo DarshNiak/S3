@@ -4,10 +4,13 @@ import { Controls, type SteerType } from './input';
 import { View } from './render/view';
 import { isAdrift, STEP, type Boat } from './sim/boat';
 import { GOODS } from './sim/cargo';
-import { action, KINDS, newGame, newSailor, sailor, setJob, startJob, stepGame, type GameEvent, type JobKind, type Order, type Press } from './sim/game';
-import { build, isBuilt, kitOf, readCareer, reward, TOWN, train, type Career, type Kit } from './career';
+import { action, hullOf, KINDS, newGame, newSailor, sailor, setJob, startJob, stepGame, type GameEvent, type JobKind, type Order, type Press } from './sim/game';
+import { HULLS } from './sim/hulls';
+import { roughAt } from './sim/waves';
+import { inIce } from './render/regions';
+import { build, buyHull, isBuilt, kitOf, rankOf, readCareer, reward, seaOf, teaches, TOWN, train, type Career, type Kit } from './career';
 import { readLimit, Rest } from './rest';
-import { HARBOUR, PLACES, TOWERS } from './sim/world';
+import { chart, HARBOUR, PLACES, regionAt, REGIONS, seaWord, TOWERS } from './sim/world';
 import { cleanName, pack, unpack } from './net/pack';
 import { Session } from './net/session';
 import { cleanCode, newCode, openRoom } from './net/transport';
@@ -51,9 +54,10 @@ function start() {
     write('played', rest.save()); const s = sailor(game, me()) ?? game.crew[0]; write('trip', JSON.stringify(pack({ ...game, crew: [{ ...s, id: 'me', coat: 0 }] })));
   };
   const resume = () => { try { const p = JSON.parse(read('trip') ?? 'null'); if (!p) return false; unpack(game, p); if (!game.crew.length) game.crew = [newSailor('me', '', 0, 'helm')]; game.crew[0].id = 'me'; if (game.job?.done) setJob(game, null); return true; } catch (e) { console.warn('saved trip not usable', e); Object.assign(game, newGame(), { boat }); return false; } };
+  if (career.sea) chart(career.sea);
   const back = !fixed && resume();
   /** Alone, the sea is as this player has left it; with friends, as the leader has. */
-  const mine = () => { game.lit = career.lit | (game.job?.shining ? 1 << game.job.tower : 0); game.crew[0].skill = [...career.skill]; };
+  const mine = () => { game.lit = seaOf(career) | (game.job?.shining ? 1 << game.job.tower : 0); game.crew[0].skill = [...career.skill]; game.crew[0].hull = career.hull; };
   mine();
   if (fixed) startJob(game, fixed, KINDS.includes(asked) ? asked : 'salvage');
   else if (!back) startJob(game, Math.floor(Math.random() * 1e6), 'courier'); // a short job first
@@ -74,8 +78,11 @@ function start() {
     if (post() === 'winch' || ['engine', 'mend', 'climb', 'lens'].includes(post())) { presses.push('leave'); buzz(20); }
     else if (post() === 'helm') { sound.horn(career.wear.horn); session?.emote(HORN); buzz(40); }
   };
-  const kit = (): Kit => ({ wear: career.wear, skill: career.skill, town: career.town });
+  const kit = (): Kit => ({ wear: career.wear, skill: career.skill, town: career.town, hull: career.hull, rank: rankOf(career.xp), home: career.home });
   const share = () => { if (session) session.bring(kit()); else mine(); };
+  ui.onHull = i => { if (change(c => buyHull(c, i))) { share(); sound.fanfare(); sound.horn(2); buzz([30, 50, 80]); hud.say(`${HULLS[i].name}: she is all yours!`); } };
+  ui.onHome = name => { change(c => { c.home = name; }); share(); sound.chime(3); hud.say(name ? `Welcome to ${name}!` : 'Your harbour has no name again'); };
+  ui.onSea = word => { if (word === seaWord()) return; if (game.job && !game.job.done && game.crew.length > 1) { hud.say('Finish this job first'); return; } if (session && session.host !== me()) { hud.say('Only the leader of the crew can draw a new sea'); return; } change(c => { c.sea = word; }); presses.push(`sea:${word}`); };
   ui.onTrain = (trade, by) => { change(c => train(c, trade, by)); share(); sound.pip(by > 0); };
   ui.onBuild = i => { if (change(c => build(c, i))) { share(); sound.fanfare(); buzz([30, 50, 80]); hud.say(`${TOWN[i].name}: rebuilt! Look at the harbour`); } };
   // --- the break bell
@@ -142,6 +149,13 @@ function start() {
       case 'dim': if (post() === 'lens') { sound.hammer(false); hud.say('Too dim. Turn it a little more'); } break;
       case 'light': sound.fanfare(); sound.horn(2); buzz([60, 60, 60, 60, 200]); hud.say(`${TOWERS[e.tower].name} shines again!`); break;
       case 'job': lifted = 0; ui.closeAll(); hud.say(ui.jobName(game)); sound.pip(); keep(); break;
+      case 'tow': sound.chime(4); buzz([20, 40, 20]); hud.say('The line is fast! Set off gently'); break;
+      case 'snap': sound.bump(5); buzz([60, 40, 60]); hud.say('The line broke! Go back and throw it again'); break;
+      case 'weather': sound.bell(); hud.say(game.job?.kind === 'storm' ? 'The storm is coming. Help is needed out there!' : 'The weather turns. Mind the waves'); break;
+      case 'pump': sound.splash(0.5); buzz(12); break;
+      case 'dry': sound.splash(0.8); sound.chime(2); hud.say('Dry again!'); break;
+      case 'swamped': sound.splash(3); buzz([60, 40, 60]); hud.say('She is full of water! To the pump'); break;
+      case 'sea': sound.chime(5); hud.say(`New islands in the uncharted waters: ${seaWord()}`); keep(); ui.show(career, game, canSave); break;
       case 'stoke': sound.shovel(); break;
       case 'steam': sound.splash(3); view.props.steam(boat); buzz([50, 30, 80]); hud.say('Too hot! The engine blows off steam'); break;
       case 'found': { sound.chime(3); const p = view.props.bottleAt(e.bottle); view.props.sparkle(p.x, p.y, p.z); hud.say('A message in a bottle! Sail over it'); break; }
@@ -150,7 +164,7 @@ function start() {
       case 'done': { // paid at once, so nothing is lost if the page closes now
         if (!game.job || paid === game.job) break;
         paid = game.job; sound.fanfare(); buzz([30, 50, 30, 50, 80]);
-        const r = change(c => reward(c, game.job!)); keep(); soon(0); setTimeout(() => { if (game.job?.done) ui.payday(game, r); }, 700); break;
+        const r = change(c => reward(c, game.job!, Math.random, teaches(game.crew.map(s => kitFor(s.id).rank)))); keep(); soon(0); setTimeout(() => { if (game.job?.done) ui.payday(game, r); }, 700); break;
       }
     }
   };
@@ -193,7 +207,7 @@ function start() {
     else hud.openCrew(invited);
   }
 
-  let was = 'off';
+  let was = 'off', part = regionAt(boat), icy = false;
   const frame = (now: number) => {
     requestAnimationFrame(frame);
     const real = (now - last) / 1000, dt = Math.min(real, 0.1); last = now;
@@ -214,9 +228,12 @@ function start() {
     for (const f of Object.keys(boat) as (keyof Boat)[]) shown[f] = before[f] + (boat[f] - before[f]) * k;
     if (off) for (const f of Object.keys(off.boat) as (keyof typeof off.boat)[]) shown[f] += off.boat[f];
     const crew = game.crew.map(s => { const w = crewWas.get(s.id) ?? s, e = off?.crew[s.id]; return { s, x: w.x + (s.x - w.x) * k + (e?.x ?? 0), z: w.z + (s.z - w.z) * k + (e?.z ?? 0) }; });
-    if (isAdrift(boat)) hud.say('Thick fog ahead. The current carries you back.');
-    view.draw(game, me(), { boat: shown, hook: { x: hookWas.x + (c.px - hookWas.x) * k + (off?.hook.x ?? 0), z: hookWas.z + (c.pz - hookWas.z) * k + (off?.hook.z ?? 0) }, crew, ship: kitFor(session?.host || me()).wear, town: kitFor(session?.host || me()).town, hats: Object.fromEntries(game.crew.map(s => [s.id, kitFor(s.id).wear.hat])) }, game.t - STEP + spare, real, controls);
+    if (isAdrift(boat)) hud.say('Only open ocean from here. The current carries you back.');
+    view.draw(game, me(), { boat: shown, hook: { x: hookWas.x + (c.px - hookWas.x) * k + (off?.hook.x ?? 0), z: hookWas.z + (c.pz - hookWas.z) * k + (off?.hook.z ?? 0) }, crew, ship: kitFor(session?.host || me()).wear, hull: hullOf(game), town: kitFor(session?.host || me()).town, hats: Object.fromEntries(game.crew.map(s => [s.id, kitFor(s.id).wear.hat])) }, game.t - STEP + spare, real, controls);
     events.forEach(tell);
+    PLACES[0].name = kitFor(session?.host || me()).home || 'the harbour';
+    const here = regionAt(boat); if (here !== part) { part = here; if (part > 0) { const r = REGIONS[part], rough = roughAt(boat.x, boat.z); hud.say(`${r.name}${r.ice ? ': ice ahead' : rough > 0.45 ? ': rough water' : ''}`); sound.chime(3); } }
+    if (inIce(boat) !== icy) { icy = !icy; if (icy) { sound.bump(3); hud.say(hullOf(game) < 3 ? 'Ice! It slows this boat. Go round it, or come back with an icebreaker' : 'The ice breaks before the bow'); } }
     hud.update(game, me(), view.facing); ui.station(post());
     const state = !session ? 'off' : session.role === 'finding' ? 'finding' : 'on';
     hud.crew(game, { code, state, me: me(), waited: session?.waited ?? 0, link: session?.link ?? null });
@@ -224,7 +241,7 @@ function start() {
     hud.labels(crew.length < 2 ? [] : crew.flatMap(q => { const up = view.props.ashore(q.s.id), p = up ? { x: up.x, y: up.y + 1.75, z: up.z } : toWorld(shown, q.x, DECK + (q.s.post === 'helm' ? 2.6 : 1.75), q.z + (q.s.post === 'helm' ? 1 : 0)), at = view.onScreen(p.x, p.y, p.z); return at ? [{ id: q.s.id, name: q.s.name, coat: q.s.coat, ...at }] : []; }), now);
     const town = kitFor(session?.host || me()).town; sound.waltz(isBuilt(town, 3) ? 1 - Math.hypot(boat.x - HARBOUR.x, boat.z - HARBOUR.z) / 130 : 0, dt);
     if (!document.hidden && rest.tick(dt, Date.now())) { ui.bell(rest.limit); sound.bell(); }
-    sound.update(boat); sound.winch(c.moving !== 'no', c.load >= 0 ? GOODS[game.job!.loads[c.load].kind].mass : 0, dt);
+    sound.update(boat, game.storm); sound.winch(c.moving !== 'no', c.load >= 0 ? GOODS[game.job!.loads[c.load].kind].mass : 0, dt);
   };
   requestAnimationFrame(frame);
 

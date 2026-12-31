@@ -29,8 +29,8 @@ describe('the wider sea', () => {
   });
   it('puts everything new inside its own fog, and nothing old in any', () => {
     const inFog = (p: { x: number; z: number }, i: number) => Math.hypot(p.x - TOWERS[i].fog.x, p.z - TOWERS[i].fog.z) < TOWERS[i].fog.r;
-    for (const p of [...SITES, ...BUOYS, ...PLACES.filter(q => q.tower === undefined).map(q => ({ ...q.dock, water: q.water }))]) TOWERS.forEach((_, i) => expect(inFog(p, i)).toBe(p.water === i));
-    SKERRIES.forEach((p, i) => expect(inFog(p, Math.floor(i / 4))).toBe(true));
+    for (const p of [...SITES, ...BUOYS, ...PLACES.filter(q => q.tower === undefined).map(q => ({ ...q.dock, water: q.water, region: q.region }))]) if (!(p as { region?: number }).region) TOWERS.forEach((_, i) => expect(inFog(p, i)).toBe(p.water === i));
+    SKERRIES.slice(0, 16).forEach((p, i) => expect(inFog(p, Math.floor(i / 4))).toBe(true));
   });
   it('sends no job into the fog, and uses every place once it is gone', () => {
     const goals = (lit: number) => { const seen = new Set<string>(); for (let s = 0; s < 300; s++) for (const k of ['courier', 'repair', 'salvage', 'bigwreck'] as const) { const j = newJob(s, k, 0, lit); for (const l of j.loads) if (k === 'courier') { expect(isOpen(PLACES[l.to], lit)).toBe(true); expect(PLACES[l.to].tower).toBeUndefined(); seen.add(`p${l.to}`); } for (const l of j.lamps) { expect(isOpen(BUOYS[l.buoy], lit)).toBe(true); seen.add(`b${l.buoy}`); } if (j.wreck) seen.add(`w${SITES.findIndex(q => q.x === j.wreck!.x)}`); } return seen.size; };
@@ -86,15 +86,15 @@ describe('career up to Skipper', () => {
   it('gives a helping friend the light as well, and never takes oil for one they have', () => { const c = { ...newCareer(), lit: 1, oil: 2 }; expect(reward(c, lamp(0)).light).toBe(-1); expect(c.oil).toBe(2); expect(reward(c, lamp(2)).light).toBe(2); expect(c.lit).toBe(5); });
   it('reaches Skipper in about the hours the plan says, with all lights in reach', () => {
     const c = newCareer(), rnd = random(5); let minutes = 0, jobs = 0;
-    while (nextTower(c.lit) >= 0) { const t = nextTower(c.lit), rank = RANKS.reduce((r, q, i) => (c.xp >= q.xp ? i : r), 0); if (c.oil >= OIL && rank >= TOWER_RANK[t]) { reward(c, lamp(t), rnd); minutes += 8; } else { reward(c, short(), rnd); minutes += 4; } if (++jobs > 500) break; }
-    expect(c.xp).toBeGreaterThanOrEqual(2700); expect(c.has).toContain('hat6'); expect(minutes / 60).toBeGreaterThan(3); expect(minutes / 60).toBeLessThan(8); expect(points(c)).toBeGreaterThanOrEqual(5);
+    while (nextTower(c.lit) < 4) { const t = nextTower(c.lit), rank = RANKS.reduce((r, q, i) => (c.xp >= q.xp ? i : r), 0); if (c.oil >= OIL && rank >= TOWER_RANK[t]) { reward(c, lamp(t), rnd); minutes += 8; } else { reward(c, short(), rnd); minutes += 4; } if (++jobs > 500) break; }
+    expect(c.lit).toBe(15); expect(c.xp).toBeGreaterThanOrEqual(2700); expect(c.has).toContain('hat6'); expect(minutes / 60).toBeGreaterThan(3); expect(minutes / 60).toBeLessThan(8); expect(points(c)).toBeGreaterThanOrEqual(5);
   });
   it('gives a skill point per 500 XP, moved freely, never more than earned', () => {
     const c = { ...newCareer(), xp: POINT_XP * 2 + 10, skill: [0, 0, 0] }; train(c, 0, 1); train(c, 1, 1); train(c, 1, 1); expect(c.skill).toEqual([1, 1, 0]); expect(points(c)).toBe(0); train(c, 0, -1); train(c, 0, -1); train(c, 1, 1); expect(c.skill).toEqual([0, 2, 0]);
     const cheat = readCareer(JSON.stringify({ ...c, skill: [3, 3, 99] })); expect(spent(cheat)).toBeLessThanOrEqual(2); c.xp = 1e5; for (let i = 0; i < 9; i++) train(c, 2, 1); expect(c.skill[2]).toBe(TRADES[2].levels.length);
   });
-  it('rebuilds the harbour with coins, each thing once', () => { const c = { ...newCareer(), coins: 1000 }; expect(build(c, 1)).toBe(true); expect(c.coins).toBe(200); expect(build(c, 1)).toBe(false); expect(build(c, 0)).toBe(false); expect(build(c, 9)).toBe(false); expect(isBuilt(c.town, 1)).toBe(true); expect(TOWN.length).toBe(5); expect(readCareer(JSON.stringify(c))).toEqual(c); });
-  it('takes over a career from before the lighthouses', () => { const old = { v: 1, coins: 500, xp: 950, jobs: 20, dry: 2, has: ['hat4', 'hat5'], wear: { paint: 0, flag: 0, hat: 5, horn: 0, pet: 0 }, tips: ['winch'] }; expect(readCareer(JSON.stringify(old))).toEqual({ ...old, skill: [0, 0, 0], lit: 0, town: 0, oil: 0 }); });
+  it('rebuilds the harbour with coins, each thing once', () => { const c = { ...newCareer(), coins: 1000 }; expect(build(c, 1)).toBe(true); expect(c.coins).toBe(200); expect(build(c, 1)).toBe(false); expect(build(c, 0)).toBe(false); expect(build(c, 9)).toBe(false); expect(isBuilt(c.town, 1)).toBe(true); expect(TOWN.length).toBe(7); expect(build({ ...c, coins: 1e6 }, 6)).toBe(false); expect(readCareer(JSON.stringify(c))).toEqual(c); });
+  it('takes over a career from before the lighthouses', () => { const old = { v: 1, coins: 500, xp: 950, jobs: 20, dry: 2, has: ['hat4', 'hat5'], wear: { paint: 0, flag: 0, hat: 5, horn: 0, pet: 0 }, tips: ['winch'] }; expect(readCareer(JSON.stringify(old))).toEqual({ ...old, skill: [0, 0, 0], lit: 0, town: 0, oil: 0, hull: 0, home: '', sea: '' }); });
 });
 
 describe('skills at work', () => {

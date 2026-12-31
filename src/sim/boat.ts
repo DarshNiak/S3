@@ -49,7 +49,8 @@ export function stepBoat(b: Boat, input: Input, t: number, rocks: Rock[] = ROCKS
 
   let hit = 0;
   for (const r of rocks) {
-    const dx = b.x - r.x, dz = b.z - r.z, d = Math.hypot(dx, dz) || 1e-6, min = r.r + HULL;
+    const dx = b.x - r.x, dz = b.z - r.z; if (dx > 40 || dx < -40 || dz > 40 || dz < -40) continue;
+    const d = Math.hypot(dx, dz) || 1e-6, min = r.r + HULL;
     if (d >= min) continue;
     const nx = dx / d, nz = dz / d, into = -(vx * nx + vz * nz);
     b.x = r.x + nx * min; b.z = r.z + nz * min;

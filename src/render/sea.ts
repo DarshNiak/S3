@@ -1,6 +1,7 @@
 // The water: a round mesh that follows the boat (fine near it, coarse far off), and the boat's wake.
 import * as THREE from 'three';
-import { WAVES_GLSL } from '../sim/waves';
+import { SEA, WAVES_GLSL } from '../sim/waves';
+import { REGIONS } from '../sim/world';
 import { heightAt } from '../sim/waves';
 import type { Boat } from '../sim/boat';
 import { AIR, SKY_GLSL } from './sky';
@@ -32,20 +33,20 @@ vec3 noised(vec2 p) { // value and slope
 
 export class Sea {
   readonly group = new THREE.Group();
-  private uniforms = { uTime: { value: 0 }, uMid: { value: new THREE.Vector2() }, uBoat: { value: new THREE.Vector4() }, ...AIR };
+  private uniforms = { uTime: { value: 0 }, uMid: { value: new THREE.Vector2() }, uBoat: { value: new THREE.Vector4() }, uSwell: { value: REGIONS.map(r => new THREE.Vector4(r.x, r.z, r.r, 0)) }, uStorm: { value: 0 }, ...AIR };
   private mesh: THREE.Mesh;
   private wake = new Wake(this.uniforms);
 
   constructor() {
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
-      vertexShader: `uniform float uTime; uniform vec2 uMid; varying vec3 vPos; varying float vFar; ${WAVES_GLSL}
+      vertexShader: `uniform float uTime; uniform vec2 uMid; varying vec3 vPos; varying float vFar, vRough; ${WAVES_GLSL}
         void main() {
-          vec2 p = position.xz + uMid; vFar = length(position.xz);
-          vPos = vec3(p.x, waveAt(p, uTime, vFar).x, p.y);
+          vec2 p = position.xz + uMid; vFar = length(position.xz); vRough = roughAt(p);
+          vPos = vec3(p.x, waveAt(p, uTime, vFar, vRough).x, p.y);
           gl_Position = projectionMatrix * viewMatrix * vec4(vPos, 1.0);
         }`,
-      fragmentShader: `uniform float uTime, uMist, uSee; uniform vec3 uGrey; uniform vec4 uBoat; varying vec3 vPos; varying float vFar;
+      fragmentShader: `uniform float uTime, uMist, uSee; uniform vec3 uGrey; uniform vec4 uBoat; varying vec3 vPos; varying float vFar, vRough;
         ${WAVES_GLSL} ${SKY_GLSL} ${NOISE}
         void main() {
           // the boat's own outline: no water inside the hull, a lace of foam around it
@@ -54,7 +55,7 @@ export class Sea {
           float hull = length(l / vec2(1.55, 4.1));
           if (hull < 0.8) discard;
 
-          vec3 w = waveAt(vPos.xz, uTime, vFar);
+          vec3 w = waveAt(vPos.xz, uTime, vFar, vRough);
           float near = exp(-vFar / 130.0);
           vec3 r1 = noised(vPos.xz * 0.55 + vec2(uTime * 0.5, uTime * 0.35)), r2 = noised(vPos.xz * 1.7 - vec2(uTime * 0.7, -uTime * 0.5));
           vec2 slope = w.yz + r1.yz * 0.16 * (0.25 + 0.75 * near) + r2.yz * 0.13 * near;
@@ -64,19 +65,20 @@ export class Sea {
           fres = min(fres, 0.72);
           vec3 r = reflect(-eye, n); r.y = abs(r.y) + 0.02;
 
-          float lift = smoothstep(-0.8, 0.95, w.x);
+          float lift = smoothstep(-0.8, 0.95, w.x / (1.0 + 0.6 * vRough));
           vec3 body = mix(vec3(0.004, 0.040, 0.072), vec3(0.010, 0.170, 0.190), lift);
           body += vec3(0.02, 0.16, 0.13) * pow(max(dot(-eye, SUN) , 0.0), 3.0) * lift * lift; // light through the crests
           vec3 c = mix(body, skyAt(normalize(r)), fres);
           float glint = pow(max(dot(normalize(r), SUN), 0.0), 220.0);
-          c += vec3(1.0, 0.62, 0.32) * glint * 2.6;
+          c += vec3(1.0, 0.62, 0.32) * glint * 2.6 * (1.0 - uDark);
 
           float lace = r1.x * 0.6 + r2.x * 0.4;
           // thin, broken threads on the crests only
           float thread = 1.0 - abs(noised(vPos.xz * 3.1 + r1.yz * 0.5).x - 0.5) * 2.0;
-          float foam = smoothstep(0.62, 0.92, w.x + (r1.x - 0.5) * 0.5) * smoothstep(0.62, 0.9, thread * 0.7 + r2.x * 0.42) * 0.6 * near;
+          float foam = smoothstep(0.62, 0.92, w.x / (1.0 + 0.35 * vRough) + (r1.x - 0.5) * 0.5) * smoothstep(0.62, 0.9, thread * 0.7 + r2.x * 0.42) * (0.6 + 0.3 * min(1.0, vRough)) * near;
           foam = max(foam, (1.0 - smoothstep(0.98, 1.34, hull + (lace - 0.5) * 0.35)) * 0.85);
-          c = mix(c, vec3(0.80, 0.86, 0.86), foam);
+          c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(0.62, 0.8, 0.92), uDark * 0.72);
+    c = mix(c, vec3(0.80, 0.86, 0.86) * (1.0 - 0.35 * uDark), foam);
 
           vec3 away = normalize(vec3(-eye.x, 0.004, -eye.z));
           c = mix(c, skyAt(away), smoothstep(150.0, 1500.0, vFar));
@@ -92,7 +94,7 @@ export class Sea {
   }
 
   update(b: Boat, t: number, dt: number) {
-    this.uniforms.uTime.value = t;
+    this.uniforms.uTime.value = t; this.uniforms.uStorm.value = SEA.storm; this.uniforms.uSwell.value.forEach((v, i) => { v.w = i ? SEA.swell[i] : 0; });
     this.uniforms.uMid.value.set(b.x, b.z);
     this.uniforms.uBoat.value.set(b.x, b.z, Math.sin(b.heading), Math.cos(b.heading));
     this.wake.update(b, dt);
@@ -121,7 +123,7 @@ class Wake {
       uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       vertexShader: `uniform float uTime; attribute vec3 info; varying vec3 vInfo; varying vec2 vP; ${WAVES_GLSL}
         void main() { vInfo = info; vP = position.xz;
-          gl_Position = projectionMatrix * viewMatrix * vec4(position.x, waveAt(position.xz, uTime, 0.0).x + 0.09, position.z, 1.0); }`,
+          gl_Position = projectionMatrix * viewMatrix * vec4(position.x, waveAt(position.xz, uTime, 0.0, roughAt(position.xz)).x + 0.09, position.z, 1.0); }`,
       fragmentShader: `uniform float uTime; varying vec3 vInfo; varying vec2 vP; ${NOISE}
         void main() {
           float side = abs(vInfo.x), age = vInfo.y;

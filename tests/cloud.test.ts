@@ -85,7 +85,7 @@ describe(`a career on two devices${live ? ' (Firebase emulator)' : ''}`, () => {
     expect(await a.sync.enter(name, PASS, false)).toBe('wrong'); b.start(); await b.sync.run(); expect(b.sync.state).toBe('off'); expect(b.c.jobs).toBe(2);
     expect(await a.sync.enter(name, PASS, true)).toBe('ok'); expect(a.c.jobs).toBe(2);
   });
-  it('does not write over the save of a newer game', async () => { const a = device(net); await a.sync.enter(someone(), PASS, true); const d = (await a.sync.cloud.read())!; const newer = JSON.stringify({ ...JSON.parse(d.data), v: 2 }); await a.sync.cloud.write(newer, d.at); a.job(1); await a.sync.run(); expect(a.sync.state).toBe('update'); expect((await a.sync.cloud.read())!.data).toBe(newer); });
+  it('does not write over the save of a newer game', async () => { const a = device(net); await a.sync.enter(someone(), PASS, true); const d = (await a.sync.cloud.read())!; const newer = JSON.stringify({ ...JSON.parse(d.data), v: 3 }); await a.sync.cloud.write(newer, d.at); a.job(1); await a.sync.run(); expect(a.sync.state).toBe('update'); expect((await a.sync.cloud.read())!.data).toBe(newer); });
 });
 
 describe('comfort settings', () => {

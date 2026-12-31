@@ -3,14 +3,18 @@
 A 3D co-op sailing game for one to four friends, in the browser. Take short jobs on a small salvage boat and bring the
 lighthouses back to life. The full design is in [`PRD.md`](PRD.md).
 
-**Status: milestone M5 (anywhere); cloud saves are built and wait for a Firebase project.** Alone or with up to three friends: take jobs, collect lamp oil, relight four lighthouses and rebuild the harbour.
+**Status: milestone M6 (full sea) is built; its four-week playtest has not been run. Cloud saves wait for a Firebase project.** Alone or with up to three friends: take jobs, relight 24 lighthouses, buy better boats and rebuild the harbour.
 
 - **Jobs:** a post round to three places, three dark buoys to mend, a wreck to salvage, a big wreck from the second rank on, and relighting a lighthouse from Bosun on.
+  Later ranks add rescues (tow a stranded boat home), deep wrecks, storm runs (someone has to pump) and two jobs in one trip.
+- **The sea:** home waters and five regions, each with four lighthouses, its own harbour and its own job board. The logbook has a chart.
+  A Harbourmaster can also sail the uncharted waters: friends who enter the same word get the same islands.
+- **Boats:** lugger, tugboat, cutter, icebreaker (`src/sim/hulls.ts`). The best boat in the crew is open to everyone.
 - **Relighting:** needs three cans of lamp oil, one from every other job. Take the parts to the tower, climb it, turn three mirrors
   to the light and light the lamp. The fog there goes for good and opens an island, buoys and wrecks. Everyone aboard keeps the light.
-- **Career:** coins, XP and four ranks up to Skipper (`src/career.ts` holds every number). A skill point comes every 500 XP; points can be
-  moved at any time, and in a crew the best hand in each trade counts for all. Coins rebuild five parts of the harbour, for looks only.
-- **Finds:** 20 paints, flags, hats, horns and pets, for looks only. The odds are shown in the logbook; a rare one comes by the tenth job.
+- **Career:** coins, XP and eight ranks up to Harbourmaster (`src/career.ts` holds every number). A skill point comes every 500 XP; points can be
+  moved at any time, and in a crew the best hand in each trade counts for all. Coins rebuild seven parts of the harbour, for looks only.
+- **Finds:** 24 paints, flags, hats, horns and pets, for looks only. The odds are shown in the logbook; a rare one comes by the tenth job.
 - **Saving:** the career and the trip under way are kept in this browser (`harbour-lights.career`, `harbour-lights.trip`). With
   an account (see Cloud saves) the career is kept online as well. The trip under way and the settings stay on the device.
 - `?job=3` in the address repeats one wreck, `?job=3&kind=courier` (or `repair`, `bigwreck`, `relight`) another kind of job. Such trips are not saved, pay is.

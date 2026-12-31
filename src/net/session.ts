@@ -7,7 +7,7 @@ import { kitList, kitOf, type Kit } from '../career';
 import type { Link, Transport } from './transport';
 
 /** Raise when messages or rules change, so different versions never sail together by mistake. */
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;
 const SNAP_EVERY = 6, SEND_EVERY = 4, SILENT = 3, ASLEEP = 4, HISTORY = 120, MAX_LEAD = 100;
 const still = (): Order => ({ steer: { throttle: 0, steer: 0 }, move: { x: 0, y: 0 } });
 type Nums = [number, number, number, number];
@@ -17,7 +17,7 @@ const open = (o: unknown): Order => { const [a, b, c, d] = Array.isArray(o) ? o.
 
 interface Friend { name: string; order: Order; presses: { n: number; press: Press }[]; n: number; heard: number }
 type Msg =
-  | { k: 'hi'; name: string; net: number; host: boolean; w: number[] } | { k: 'wear'; w: number[] } | { k: 'full' } | { k: 'away' }
+  | { k: 'hi'; name: string; net: number; host: boolean; w: (number | string)[] } | { k: 'wear'; w: (number | string)[] } | { k: 'full' } | { k: 'away' }
   | { k: 'i'; n: number; o: Nums; p: [number, Press][] }
   | { k: 's'; term: number; g: Packed; ack: Record<string, number>; o: Nums; ev: GameEvent[] }
   | { k: 'ping'; x: number; z: number } | { k: 'emote'; e: number };
@@ -62,7 +62,7 @@ export class Session {
   }
   /** Tell the others what this player wears and knows now. */
   bring(kit: Kit) { this.mine = kit; this.trained(this.me, kit); this.send({ k: 'wear', w: kitList(kit) }); }
-  private trained(id: string, kit: Kit) { const s = sailor(this.g, id); if (s) s.skill = [...kit.skill]; }
+  private trained(id: string, kit: Kit) { const s = sailor(this.g, id); if (s) { s.skill = [...kit.skill]; s.hull = kit.hull; } }
   private send(m: Msg, to?: string) { this.net.send(m, to); }
   private hello(id: string) { this.send({ k: 'hi', name: this.name, net: PROTOCOL, host: this.role === 'host', w: kitList(this.mine) }, id); }
   private isAwake(id: string) { const f = this.friends.get(id); return !!f && this.clock - f.heard < 2.5; }
