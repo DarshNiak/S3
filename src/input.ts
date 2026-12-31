@@ -1,5 +1,6 @@
 // Thumb stick, keyboard, looking around and zooming → one simple state the game reads every frame.
 import type { Input } from './sim/boat';
+import { Helm, turnBetween } from './helm';
 
 const DEAD = 0.14;
 /** Thumb offset from the stick's middle (px) → throttle and steering. Up is ahead. */
@@ -19,7 +20,12 @@ export function keysToInput(down: Set<string>): Input {
 
 const GAME_KEYS = /^(Key[WASDE]|Arrow(Up|Down|Left|Right)|Space)$/;
 
+export type SteerType = 'stick' | 'wheel';
+export interface HelmParts { wheel: HTMLElement; bar: HTMLElement; lever: HTMLElement }
+
 export class Controls {
+  readonly helm = new Helm();
+  private type: SteerType = 'stick';
   private keys = new Set<string>();
   private stick: Input = { throttle: 0, steer: 0 };
   private stickId = -1;
@@ -31,7 +37,8 @@ export class Controls {
   onFirstTouch: () => void = () => {};
   onStart: () => void = () => {};
 
-  constructor(canvas: HTMLElement, private zone: HTMLElement, private base: HTMLElement, private knob: HTMLElement, act: HTMLElement) {
+  constructor(canvas: HTMLElement, private zone: HTMLElement, private base: HTMLElement, private knob: HTMLElement, act: HTMLElement, helmParts: HelmParts) {
+    this.wireHelm(helmParts);
     addEventListener('keydown', e => {
       if (e.metaKey || e.ctrlKey || e.altKey || !GAME_KEYS.test(e.code)) return;
       if (e.target instanceof HTMLButtonElement && e.code === 'Space') return; // the button's own click
@@ -81,7 +88,45 @@ export class Controls {
   }
 
   get looking() { return this.look.size > 0; }
+  get steerType() { return this.type; }
+  set steerType(t: SteerType) { this.type = t; this.helm.reset(); this.release(); }
+  /** Once a frame, before reading `input`. */
+  step(dt: number) { if (this.type === 'wheel') this.helm.step(dt, keysToInput(this.keys)); }
+
+  private wireHelm({ wheel, bar, lever }: HelmParts) {
+    const h = this.helm;
+    let id = -1, dir = 0, at = 0;
+    const where = (e: PointerEvent) => {
+      const r = wheel.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+      return { deg: (Math.atan2(y, x) * 180) / Math.PI, far: Math.hypot(x, y) > r.width * 0.1 };
+    };
+    wheel.addEventListener('pointerdown', e => {
+      if (id >= 0) return;
+      id = e.pointerId; wheel.setPointerCapture(id); dir = where(e).deg; at = e.timeStamp; h.grab(); this.onStart();
+    });
+    wheel.addEventListener('pointermove', e => {
+      if (e.pointerId !== id) return;
+      const w = where(e);
+      if (w.far) h.turn(turnBetween(dir, w.deg), Math.max(0.004, (e.timeStamp - at) / 1000)); // the hub itself has no direction
+      dir = w.deg; at = e.timeStamp;
+    });
+    const let_go = (e: PointerEvent) => { if (e.pointerId === id) { id = -1; h.release(e.timeStamp - at > 70); } };
+    wheel.addEventListener('pointerup', let_go); wheel.addEventListener('lostpointercapture', let_go);
+    bar.addEventListener('pointerdown', () => h.centre());
+
+    let lid = -1;
+    const slide = (e: PointerEvent) => {
+      const r = lever.getBoundingClientRect(), v = (r.top + r.height / 2 - e.clientY) / (r.height / 2 - 26);
+      h.setLever(Math.abs(v) < 0.07 ? 0 : v);
+    };
+    lever.addEventListener('pointerdown', e => { if (lid >= 0) return; lid = e.pointerId; lever.setPointerCapture(lid); slide(e); this.onStart(); });
+    lever.addEventListener('pointermove', e => { if (e.pointerId === lid) slide(e); });
+    const drop = (e: PointerEvent) => { if (e.pointerId === lid) { lid = -1; h.releaseLever(); } };
+    lever.addEventListener('pointerup', drop); lever.addEventListener('lostpointercapture', drop);
+  }
+
   get input(): Input {
+    if (this.type === 'wheel') return this.helm.input;
     const k = keysToInput(this.keys);
     return { throttle: k.throttle || this.stick.throttle, steer: k.steer || this.stick.steer };
   }

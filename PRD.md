@@ -68,7 +68,8 @@ The game runs on phones and laptops from the same link, and friends on either ca
 
 | | Phone, portrait | Laptop |
 | --- | --- | --- |
-| Move and steer | Thumb joystick, bottom left | WASD or arrow keys |
+| Move and steer: joystick (default) | Thumb joystick, bottom left | WASD or arrow keys |
+| Move and steer: ship’s wheel (option) | Wheel with two turns each way, rudder bar below it, gas and brake lever on the right | The same, by dragging or with the keys |
 | Act | One large button, bottom right, that changes with what is nearby | E or left click |
 | Look around | Drag the upper part of the screen | Drag with the mouse |
 | Zoom | Pinch | Mouse wheel |
@@ -77,7 +78,7 @@ The game runs on phones and laptops from the same link, and friends on either ca
 
 - **Camera.** In portrait it sits higher and further back, so the deck, the load and the water ahead all fit in a narrow view.
 - **Thumb reach.** Every control used during a job sits in the lower 40% of the screen. The middle stays clear.
-- **Short work, two thumbs.** No station needs more than a joystick and one button at a time.
+- **Short work, two thumbs.** No station needs more than two controls at a time.
 - **Rotation.** Turning the phone changes the layout at once, without pausing the job.
 - **Home screen.** The game can be installed on a phone and opens full screen in portrait.
 

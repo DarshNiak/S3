@@ -49,6 +49,35 @@ async function phone(browser, url, name, device) {
   assert.deepEqual(errors, []); await ctx.close();
   return `${name}: ok`;
 }
+async function wheel(browser, url, name, device) {
+  const { page, ctx, errors, shot } = await open(browser, url, name, device.deviceScaleFactor ? { ...device, deviceScaleFactor: 1 } : device);
+  await page.locator('.gear').click(); await page.locator('[data-steer=wheel]').click(); await shot('settings');
+  await page.locator('.done').click();
+  await page.reload(); await until(page, () => window.harbour?.view.renderer.info.render.frame > 2); // the choice is remembered
+  const { width: W, height: H } = page.viewportSize(), box = s => page.locator(s).boundingBox();
+  const parts = await Promise.all(['.wheel', '.rudder', '.lever', '.act'].map(box));
+  for (const [i, a] of parts.entries()) {
+    assert(a.x >= 0 && a.y >= (H > W ? H * 0.6 : 60) && a.x + a.width <= W && a.y + a.height <= H, `part ${i} is within reach: ${JSON.stringify(a)}`);
+    for (const b of parts.slice(i + 1)) assert(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1, 'controls do not overlap');
+  }
+  const [w, r, l] = parts, cdp = await ctx.newCDPSession(page), lx = l.x + l.width / 2, cx = w.x + w.width / 2, cy = w.y + w.height / 2, R = w.width * 0.36;
+  await touch(cdp, 'touchStart', [[lx, l.y + l.height / 2]]); await touch(cdp, 'touchMove', [[lx, l.y + 20]]); await touch(cdp, 'touchEnd', []);
+  await until(page, () => window.harbour.input.throttle > 0.95 && window.harbour.boat.u > 4); // stays on with no thumb on it
+  const spot = a => [cx + Math.sin(a) * R, cy - Math.cos(a) * R];
+  await touch(cdp, 'touchStart', [spot(0)]);
+  for (let i = 1; i <= 27; i++) await touch(cdp, 'touchMove', [spot(i * Math.PI / 9)]); // one and a half turns to the right
+  await page.waitForTimeout(150); await touch(cdp, 'touchEnd', []);
+  const angle = await page.evaluate(() => window.harbour.helm.angle); assert(Math.abs(angle - 540) < 30, `wheel turned 1.5 times: ${angle}`);
+  await until(page, () => window.harbour.boat.yaw < -0.25); await shot('turning');
+  await touch(cdp, 'touchStart', [[r.x + r.width / 2, r.y + r.height / 2]]); await touch(cdp, 'touchEnd', []);
+  await until(page, () => window.harbour.helm.angle === 0);
+  await touch(cdp, 'touchStart', [[lx, l.y + l.height - 20]]); await touch(cdp, 'touchEnd', []);
+  await until(page, () => window.harbour.boat.u < 1);
+  await page.locator('.gear').click(); await page.locator('[data-steer=stick]').click(); await page.locator('.done').click();
+  assert(!(await page.locator('.wheel').isVisible())); assert.equal((await state(page)).input.throttle, 0, 'switching lets go of the lever');
+  assert.deepEqual(errors, []); await ctx.close();
+  return `${name}: ok`;
+}
 async function laptop(browser, url) {
   const { page, ctx, errors, shot } = await open(browser, url, 'laptop', { viewport: { width: 1280, height: 760 } });
   await shot('start');
@@ -72,7 +101,8 @@ async function laptop(browser, url) {
   let url = process.env.URL;
   if (!url) { await new Promise(r => server.listen(0, r)); url = `http://localhost:${server.address().port}/S3/`; }
   const browser = await chromium.launch();
-  const all = await Promise.allSettled([phone(browser, url, 'portrait', devices['iPhone 13']), phone(browser, url, 'landscape', devices['iPhone 13 landscape']), laptop(browser, url)]);
+  const all = await Promise.allSettled([phone(browser, url, 'portrait', devices['iPhone 13']), phone(browser, url, 'landscape', devices['iPhone 13 landscape']), laptop(browser, url),
+    wheel(browser, url, 'wheel-portrait', devices['iPhone 13']), wheel(browser, url, 'wheel-landscape', devices['iPhone 13 landscape']), wheel(browser, url, 'wheel-small', { ...devices['iPhone SE'], viewport: { width: 320, height: 520 } }), wheel(browser, url, 'wheel-laptop', { viewport: { width: 1280, height: 760 }, hasTouch: true })]);
   await browser.close(); server.close();
   for (const r of all) console.log(r.status === 'fulfilled' ? r.value : `FAILED ${r.reason?.stack || r.reason}`);
   process.exit(all.some(r => r.status === 'rejected') ? 1 : 0);

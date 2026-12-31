@@ -29,7 +29,8 @@ export function stepBoat(b: Boat, input: Input, t: number, rocks: Rock[] = ROCKS
   b.power += (throttle - b.power) * (1 - Math.exp(-dt * 3));
 
   // engine against drag: full power settles at TOP_SPEED
-  const push = (b.power < 0 ? REVERSE : 1) * b.power * ACCEL;
+  // (pulling back brakes hard while still moving ahead, then goes astern gently)
+  const push = (b.power < 0 && b.u < 0.5 ? REVERSE : 1) * b.power * ACCEL;
   b.u += (push - ACCEL * (0.35 * b.u / TOP_SPEED + 0.65 * b.u * Math.abs(b.u) / (TOP_SPEED * TOP_SPEED))) * dt;
 
   // the rudder bites on moving water, plus the propeller's wash when setting off

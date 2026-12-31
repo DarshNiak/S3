@@ -59,6 +59,15 @@ export class Sound {
     for (const hz of [116.5, 146.8, 175]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(hz * 0.97, t); o.frequency.linearRampToValueAtTime(hz, t + 0.1); o.connect(f); o.start(t); o.stop(t + 1.55); }
   }
 
+  /** A spoke of the wheel clicking past. */
+  tick() {
+    const c = this.ctx; if (!c || c.state !== 'running') return;
+    const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(620, t); o.frequency.exponentialRampToValueAtTime(240, t + 0.03);
+    g.gain.setValueAtTime(0.09, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.05);
+  }
+
   bump(speed: number) {
     const c = this.ctx; if (!c) return;
     const t = c.currentTime, o = c.createOscillator(), g = c.createGain();

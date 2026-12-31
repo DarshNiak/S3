@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { compass, newBoat, stepBoat, STEP, TOP_SPEED, type Boat, type Input } from '../src/sim/boat';
 import { heightAt, MAX_HEIGHT, WAVES_GLSL } from '../src/sim/waves';
 import { EDGE, LIGHTHOUSE } from '../src/sim/world';
+import { FULL_LOCK, Helm, turnBetween } from '../src/helm';
 import { keysToInput, stickToInput } from '../src/input';
 
 function sail(b: Boat, input: Input, seconds: number, each?: (hit: number, t: number) => void) {
@@ -72,5 +73,33 @@ describe('controls', () => {
   it('keys: WASD and arrows', () => {
     expect(keysToInput(new Set(['KeyW', 'KeyD']))).toEqual({ throttle: 1, steer: 1 });
     expect(keysToInput(new Set(['ArrowDown', 'ArrowLeft']))).toEqual({ throttle: -1, steer: -1 });
+  });
+});
+
+describe('ship’s wheel and lever', () => {
+  const none: Input = { throttle: 0, steer: 0 };
+  const run = (h: Helm, s: number, keys = none) => { for (let i = 0; i < s * 60; i++) h.step(1 / 60, keys); };
+  it('takes two full turns each way and stops there', () => {
+    const h = new Helm(); h.grab();
+    for (let i = 0; i < 72; i++) h.turn(10);
+    expect(h.angle).toBe(FULL_LOCK); expect(h.input.steer).toBe(1);
+    h.turn(50); expect(h.angle).toBe(FULL_LOCK);
+    h.turn(-FULL_LOCK); expect(h.input.steer).toBe(0);
+  });
+  it('counts turns past the top without jumping', () => { expect(turnBetween(170, -170)).toBe(20); expect(turnBetween(-170, 170)).toBe(-20); });
+  it('stays where it is left, runs on after a flick, and snaps straight near the middle', () => {
+    const h = new Helm(); h.grab(); h.turn(300); h.release(true); run(h, 5); expect(h.angle).toBe(300);
+    h.grab(); for (let i = 0; i < 6; i++) h.turn(8, 0.016); h.release(); run(h, 3); expect(h.angle).toBeGreaterThan(370);
+    const n = new Helm(); n.grab(); n.turn(9); n.release(true); run(n, 1); expect(n.angle).toBe(0);
+  });
+  it('goes back to the middle when asked', () => { const h = new Helm(); h.grab(); h.turn(-700); h.release(true); h.centre(); run(h, 2); expect(h.angle).toBe(0); });
+  it('lever keeps its place and rests at idle', () => {
+    const h = new Helm(); h.setLever(0.6); h.releaseLever(); run(h, 3); expect(h.input.throttle).toBe(0.6);
+    h.setLever(-0.05); h.releaseLever(); expect(h.lever).toBe(0);
+  });
+  it('keys turn the wheel and move the lever', () => { const h = new Helm(); run(h, 1, { throttle: 1, steer: -1 }); expect(h.lever).toBeGreaterThan(0.9); expect(h.angle).toBeLessThan(-300); run(h, 1); expect(h.lever).toBeGreaterThan(0.9); });
+  it('brakes much faster than coasting', () => {
+    const go = () => sail(newBoat(0, 400), { throttle: 1, steer: 0 }, 15);
+    expect(sail(go(), { throttle: -1, steer: 0 }, 4).u).toBeLessThan(sail(go(), none, 4).u - 3);
   });
 });

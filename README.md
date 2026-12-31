@@ -8,7 +8,9 @@ lighthouses back to life. The full design is in [`PRD.md`](PRD.md).
 ## Controls
 | | Phone (portrait or landscape) | Laptop |
 | --- | --- | --- |
-| Sail | Thumb stick: up is ahead, down is astern | WASD or arrow keys |
+| Sail (joystick) | Thumb stick: up is ahead, down is astern | WASD or arrow keys |
+| Sail (ship's wheel) | Turn the wheel, slide the gas/brake lever; both stay where you leave them. Tap the bar to straighten up | Drag them, or WASD / arrow keys |
+| Change steering | Settings button, top right | Same |
 | Horn | Red button | E or Space |
 | Look around / zoom | Drag the sea / pinch | Drag / mouse wheel |
 
