@@ -15,8 +15,9 @@ export const HEAVY: Kind[] = ['piano', 'safe', 'bell'], LIGHT: Kind[] = ['goose'
 
 export interface Load {
   kind: Kind;
-  /** sunk: in the water at x, z · hook: on the crane · deck: aboard at x, z in boat space · home: on the pier */
-  at: 'sunk' | 'hook' | 'deck' | 'home';
+  /** sunk: in the water at x, z · hook: on the crane · deck: aboard at x, z in boat space · home: delivered · quay: waiting to be loaded */
+  at: 'sunk' | 'hook' | 'deck' | 'home' | 'quay';
+  /** the place it goes to (see PLACES) */ to: number;
   x: number; z: number; vx: number; vz: number; face: number;
   /** knocks taken: each costs a little pay */
   knocks: number;

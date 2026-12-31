@@ -1,8 +1,7 @@
 import { VERSION } from '../config';
 import { compass, knots } from '../sim/boat';
 import { COATS } from '../render/models';
-import { GOODS, worth } from '../sim/cargo';
-import { action, bonus, guide, pay, sailor, type Action, type Game } from '../sim/game';
+import { action, guide, needle, sailor, type Action, type Game } from '../sim/game';
 import type { HelmParts, SteerType } from '../input';
 import type { Helm } from '../helm';
 import { cleanCode, type Link } from '../net/transport';
@@ -16,11 +15,12 @@ const CRANE = icon('<path d="M5 21V4h13M5 8l5-4M18 4v6"/><path d="M18 10a2.5 2.5
 const DOWN = icon('<path d="M12 4v15m-6-6 6 6 6-6"/>'), UP = icon('<path d="M12 20V5m-6 6 6-6 6 6"/>');
 const FIRE = icon('<path d="M12 3c1 4 5 5.500 5 10.500a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.500 1 2 1.500 2C11 9 10 6 12 3z"/>');
 const LAMP = icon('<path d="M4 9h6l4-3v12l-4-3H4zM18 8l3-1.500M18 12h3.500M18 16l3 1.500M7 15v5"/>');
+const HAMMER = icon('<path d="M14 4 6.500 8l2 4L16 8zM11.500 9.500 19 20M16 8l3-1-2-4-3 1"/>');
 const HELM = icon('<circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.2"/><path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4m0-13.4L5.3 18.7"/>');
-const ACTS: Record<Exclude<Action, null>, [string, string]> = { walk: [WALK, 'Walk'], steer: [HELM, 'Steer'], crane: [CRANE, 'Crane'], lower: [DOWN, 'Lower'], raise: [UP, 'Raise'], engine: [FIRE, 'Engine'], stoke: [FIRE, 'Stoke'], lamp: [LAMP, 'Light'] };
+const ACTS: Record<Exclude<Action, null>, [string, string]> = { walk: [WALK, 'Walk'], steer: [HELM, 'Steer'], crane: [CRANE, 'Crane'], lower: [DOWN, 'Lower'], raise: [UP, 'Raise'], engine: [FIRE, 'Engine'], stoke: [FIRE, 'Stoke'], lamp: [LAMP, 'Light'], mend: [HAMMER, 'Repair'], strike: [HAMMER, 'Hit'] };
 const CREW = icon('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-4 2.5-6.5 6-6.5s6 2.5 6 6.5M16 5.2a3 3 0 0 1 0 5.7M17.5 14c2.3.7 3.5 2.8 3.5 6"/>');
 export const EMOTES = ['👋', '👍', '😂', '❤️'];
-const POSTS = { helm: 'At the wheel', walk: 'On deck', winch: 'On the crane', engine: 'Stoking', lamp: 'On the light' };
+const POSTS = { helm: 'At the wheel', walk: 'On deck', winch: 'On the crane', engine: 'Stoking', lamp: 'On the light', mend: 'Mending' };
 export interface CrewState { code: string; state: 'off' | 'finding' | 'on'; me: string; waited: number; link: Link | null }
 export interface Label { id: string; name: string; coat: number; x: number; y: number }
 const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 19 20l-7-4-7 4z" fill="currentColor"/></svg>';
@@ -42,7 +42,7 @@ export class Hud {
   onMute: () => boolean = () => false;
   private speed: HTMLElement; private dir: HTMLElement; private note: HTMLElement; private hint: HTMLElement;
   private noteT = 0; private last = ''; private lastAct = ''; private lastJob = '';
-  onNextJob: () => void = () => {};
+  onBoard: () => void = () => {};
   onStartCrew: (name: string) => void = () => {}; onJoinCrew: (name: string, code: string) => void = () => {}; onShare: () => void = () => {}; onAshore: () => void = () => {}; onLead: () => void = () => {}; onEmote: (e: number) => void = () => {};
   private lastCrew = ''; private tags = new Map<string, { el: HTMLElement; mood: HTMLElement; until: number }>();
 
@@ -50,7 +50,7 @@ export class Hud {
     root.innerHTML = `
       <div class="strip"><span class="read"><span data-speed>0</span> kn</span><span class="read dir" data-dir>N</span></div>
       <div class="job" role="status"><i class="arrow">${ARROW}</i><span class="todo"></span><span class="far"></span><span class="pips"></span></div>
-      <button class="next" hidden>Next job</button>
+      <button class="next" hidden>Choose a job</button>
       <button class="mute" aria-label="Sound" aria-pressed="${!muted}">${muted ? OFF : ON}</button>
       <button class="mates-btn" aria-label="Sail with friends">${CREW}<i></i></button>
       <button class="gear" aria-label="Steering settings">${GEAR}</button>
@@ -78,14 +78,10 @@ export class Hud {
           <button class="big" data-start>Start a crew</button><p>or join a friend’s crew</p>
           <div class="join"><input class="code" aria-label="Crew code" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code"><button class="big" data-join>Join</button></div></div>
         <div class="together" hidden><p class="state" role="status"></p><div class="shown-code"></div><small class="servers"></small><button class="big" data-lead hidden>Lead the crew from here</button><button class="big" data-share>Share the link</button><ul class="mates"></ul><button class="plain" data-ashore>Leave the crew</button></div>
-        <button class="done" data-close>Back to the boat</button></dialog>
-      <dialog class="sheet paid" aria-labelledby="paid-title"><h2 id="paid-title">Cargo delivered!</h2><ul></ul><p class="total"></p><p class="time"></p>
-        <div class="two"><button data-stop>Stop here</button><button data-next>Next job</button></div></dialog>`;
+        <button class="done" data-close>Back to the boat</button></dialog>`;
     const q = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!;
     this.zone = q('.zone'); this.base = q('.base'); this.knob = q('.knob'); this.act = q('.act'); this.second = q('.second');
-    const paid = q<HTMLDialogElement>('.paid');
-    q('[data-stop]').addEventListener('click', () => paid.close());
-    for (const s of ['[data-next]', '.next']) q(s).addEventListener('click', () => { paid.close(); this.onNextJob(); });
+    q('.next').addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); this.onBoard(); });
     const crew = q<HTMLDialogElement>('.crew'), name = q<HTMLInputElement>('.name'), code = q<HTMLInputElement>('.code');
     q('.mates-btn').addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); crew.showModal(); });
     q('[data-close]').addEventListener('click', () => crew.close()); crew.addEventListener('click', e => { if (e.target === crew) crew.close(); });
@@ -144,9 +140,10 @@ export class Hud {
 
     if (post === 'engine') { const i = this.hint.querySelector<HTMLElement>('.gauge i')!; i.style.left = `${g.engine.heat * 100}%`; i.parentElement!.classList.toggle('steam', g.engine.steam > 0); }
 
+    if (post === 'mend') this.hint.querySelector<HTMLElement>('.gauge i')!.style.left = `${needle(g.t) * 100}%`;
     const { text, to } = guide(g, me), j = g.job, off = !j || j.done;
     const far = to ? Math.round(Math.hypot(to.x - b.x, to.z - b.z)) : 0;
-    const pips = j ? j.loads.map(l => `<i class="${l.at}"></i>`).join('') : '', line = `${text}|${far > 12 ? far : ''}|${pips}|${off}`;
+    const pips = j ? [...j.loads.map(l => l.at), ...j.lamps.map(l => (l.fix === 1 ? 'home' : l.fix ? 'hook' : 'quay'))].map(at => `<i class="${at}"></i>`).join('') : '', line = `${text}|${far > 12 ? far : ''}|${pips}|${off}`;
     if (line !== this.lastJob) {
       this.lastJob = line; const q = (c: string) => this.hint.querySelector<HTMLElement>(c)!;
       if (q('.todo').textContent !== text) q('.todo').textContent = text;
@@ -186,12 +183,4 @@ export class Hud {
     }
   }
   feel(id: string, e: number) { const t = this.tags.get(id); if (!t || !EMOTES[e]) return; t.mood.textContent = EMOTES[e]; t.mood.style.animation = 'none'; void t.mood.offsetWidth; t.mood.style.animation = ''; t.until = performance.now() + 3500; }
-  /** The pay slip. "Stop here" is as big as "Next job" on purpose. */
-  payday(g: Game) {
-    const j = g.job!, q = (c: string) => this.hint.querySelector<HTMLElement>(c)!;
-    q('.paid ul').innerHTML = j.loads.map(l => `<li><span>${GOODS[l.kind].name}<small>${l.knocks ? `${l.knocks} ${l.knocks > 1 ? 'knocks' : 'knock'}` : 'Perfect condition'}</small></span><b>${worth(l)}</b></li>`).join('') + (bonus(j) ? `<li><span>Messages in bottles<small>Found at sea</small></span><b>${bonus(j)}</b></li>` : '');
-    q('.total').innerHTML = `<span>${g.crew.length > 1 ? 'Pay for each of you' : 'Pay'}</span><b>${pay(j)} coins</b>`;
-    q('.time').textContent = `Finished in ${Math.floor(j.seconds / 60)} min ${String(Math.floor(j.seconds % 60)).padStart(2, '0')} s`;
-    q('.paid').classList.add('in'); (q('.paid') as HTMLDialogElement).showModal();
-  }
 }

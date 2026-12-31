@@ -4,7 +4,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Kind } from '../sim/cargo';
 import { CRANE, DECK, LAMP, RIBS } from '../sim/deck';
 import { TIP } from '../sim/game';
-import { BUOYS, HARBOUR, LIGHTHOUSE, PIER } from '../sim/world';
+import { BUOYS, HARBOUR, ISLES, LIGHTHOUSE, PIER } from '../sim/world';
+import { FINDS, type Wear } from '../career';
 
 type V3 = [number, number, number];
 /** One painted part, ready to be merged with others into a single draw call. */
@@ -28,6 +29,7 @@ function solid(parts: THREE.BufferGeometry[], shadow = true): THREE.Mesh {
 }
 
 // ---------------------------------------------------------------- hull
+const STRIPS = 5;
 function hull(colors = ['#7c2f2a', '#8d3630', '#1f5673', '#f1e2c3', '#1f5673'], planks = '#b98a58'): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
   // rows from keel to rail: share of the width, height, colour of the strip above it
@@ -59,10 +61,10 @@ function hull(colors = ['#7c2f2a', '#8d3630', '#1f5673', '#f1e2c3', '#1f5673'], 
   return out;
 }
 
-export interface BoatModel { group: THREE.Group; lamp: THREE.Sprite; flag: THREE.Object3D }
+export interface BoatModel { group: THREE.Group; lamp: THREE.Sprite; flag: THREE.Object3D; wear(w: Wear): void }
 export function makeBoat(): BoatModel {
   const cream = '#f3e6cc', red = '#c8452f', dark = '#2b2f36', steel = '#8c98a3', wood = '#8a5a34';
-  const p = hull();
+  const p = hull().slice(STRIPS); // the painted strips are a mesh of their own
   // wheelhouse, a little ahead of the middle
   p.push(
     part(box(1.75, 0.95, 1.9), cream, [0, DECK + 0.47, 0.75]),
@@ -116,10 +118,41 @@ export function makeBoat(): BoatModel {
   group.add(bulb, lamp);
 
   const flag = new THREE.Group();
-  const cloth = solid([part(box(0.02, 0.34, 0.26), red, [0, 0, -0.15]), part(box(0.02, 0.34, 0.26), cream, [0, 0, -0.41])], false);
-  flag.add(cloth); flag.position.set(0, DECK + 3.45, 0.88);
-  group.add(flag);
-  return { group, lamp, flag };
+  const cloth = solid([part(box(0.02, 0.34, 0.26), red)], false), sides = solid(hull().slice(0, STRIPS)), cat = makeCat();
+  flag.add(cloth); flag.position.set(0, DECK + 3.45, 0.88); cat.position.set(-0.42, DECK + 1.91, 1.2); cat.rotation.y = -0.5; cat.visible = false;
+  group.add(flag, sides, cat);
+  let worn = '';
+  const wear = (w: Wear) => {
+    const now = `${w.paint}|${w.flag}|${w.pet}`; if (now === worn) return; worn = now;
+    const paintOf = FINDS.paint[w.paint], stripes = FINDS.flag[w.flag].colors!, size = 0.52 / stripes.length, m = sides.material as THREE.MeshStandardMaterial;
+    sides.geometry.dispose(); sides.geometry = mergeGeometries(hull(paintOf.colors).slice(0, STRIPS));
+    m.emissive.set(paintOf.rarity === 'legendary' ? '#1fae9c' : '#000000'); m.emissiveIntensity = 0.75;
+    cloth.geometry.dispose(); cloth.geometry = mergeGeometries(stripes.map((c, i) => part(box(0.02, 0.34, size), c, [0, 0, -0.02 - size * (i + 0.5)])));
+    cat.visible = w.pet === 1;
+  };
+  wear({ paint: 0, flag: 0, hat: 0, horn: 0, pet: 0 });
+  return { group, lamp, flag, wear };
+}
+
+/** The ship's cat keeps watch on the wheelhouse roof. */
+function makeCat() {
+  const fur = '#e08a3c', pale = '#fbe6c8', dark = '#2b2320';
+  const m = solid([
+    part(new THREE.SphereGeometry(0.15, 9, 7), fur, [0, 0.15, -0.03], [0, 0, 0], [0.85, 1.1, 1.1]), part(new THREE.SphereGeometry(0.115, 9, 7), fur, [0, 0.36, 0.07]), part(new THREE.SphereGeometry(0.07, 7, 6), pale, [0, 0.16, 0.1]),
+    part(new THREE.SphereGeometry(0.045, 7, 5), pale, [0, 0.33, 0.165]), part(new THREE.SphereGeometry(0.014, 5, 4), dark, [0.045, 0.385, 0.17]), part(new THREE.SphereGeometry(0.014, 5, 4), dark, [-0.045, 0.385, 0.17]),
+    ...[-1, 1].flatMap(s => [part(new THREE.ConeGeometry(0.042, 0.09, 4), fur, [s * 0.065, 0.485, 0.06]), part(tube(0.032, 0.035, 0.16, 6), pale, [s * 0.06, 0.07, 0.12])]),
+    part(new THREE.TorusGeometry(0.13, 0.03, 5, 9, 2.6), fur, [0.1, 0.1, -0.14], [Math.PI / 2, 0, 0.4]),
+  ]);
+  m.scale.setScalar(1.35); return m;
+}
+/** A small whale that swims along. */
+export function makeWhale() {
+  const blue = '#4a7f9f', g = new THREE.Group();
+  g.add(solid([
+    part(new THREE.SphereGeometry(1.3, 14, 9), blue, [0, 0, 0.4], [0, 0, 0], [0.9, 0.75, 1.7]), part(new THREE.SphereGeometry(1.2, 12, 8), '#dbe9ee', [0, -0.25, 0.6], [0, 0, 0], [0.85, 0.65, 1.6]), part(new THREE.ConeGeometry(0.7, 2.4, 9), blue, [0, 0.12, -2.3], [-Math.PI / 2 - 0.12, 0, 0]),
+    ...[-1, 1].flatMap(s => [part(new THREE.SphereGeometry(0.5, 8, 6), blue, [s * 0.55, 0.5, -3.5], [0, s * 0.5, s * 0.15], [1.2, 0.16, 0.7]), part(new THREE.SphereGeometry(0.09, 6, 5), '#14202a', [s * 1.02, 0.05, 1.6]), part(new THREE.SphereGeometry(0.5, 8, 6), blue, [s * 1.3, -0.4, 0.7], [0, 0, -s * 0.5], [1.1, 0.16, 0.55])]),
+  ], false));
+  g.visible = false; return g;
 }
 
 export function glow(): THREE.Texture {
@@ -131,14 +164,40 @@ export function glow(): THREE.Texture {
 }
 
 // ---------------------------------------------------------------- things in the sea
-export function makeBuoys(): THREE.Object3D[] {
+export interface Buoy { group: THREE.Object3D; light(on: boolean, hope: number): void }
+export function makeBuoys(): Buoy[] {
+  const map = glow();
   return BUOYS.map((_, i) => {
-    const c = i % 2 ? '#3f9a5f' : '#d8472f';
-    return solid([
+    const c = i % 2 ? '#3f9a5f' : '#d8472f', bulb = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffe2a0' })), halo = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: '#ffc878', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    bulb.position.y = halo.position.y = 2.18; halo.scale.setScalar(3);
+    const group = solid([
       part(tube(0.85, 0.65, 0.7, 12), c, [0, 0.1, 0]), part(tube(0.86, 0.86, 0.16, 12), '#f3e6cc', [0, 0.3, 0]),
-      part(tube(0.16, 0.6, 1.5, 6), c, [0, 1.2, 0]), part(tube(0.2, 0.2, 0.1, 8), '#2b2f36', [0, 2.0, 0]), part(new THREE.SphereGeometry(0.17, 8, 6), '#ffe2a0', [0, 2.18, 0]),
+      part(tube(0.16, 0.6, 1.5, 6), c, [0, 1.2, 0]), part(tube(0.2, 0.2, 0.1, 8), '#2b2f36', [0, 2.0, 0]),
     ], false);
+    group.add(bulb, halo);
+    // while it is mended the bulb begins to glow
+    return { group, light(on, hope) { halo.visible = on; bulb.material.color.set('#3a3f46').lerp(new THREE.Color('#ffe2a0'), on ? 1 : hope * 0.6); } };
   });
+}
+
+/** Where delivered post is set down on an island: on the side that faces home. */
+export function shelf(i: number) { const s = ISLES[i], d = Math.hypot(s.x, s.z); return { x: s.x - (s.x / d) * (s.r - 3.5), z: s.z - (s.z / d) * (s.r - 3.5), y: 1.75 }; }
+export function makeIsles(): THREE.Object3D {
+  const p: THREE.BufferGeometry[] = [], lit: THREE.BufferGeometry[] = [], roofs = ['#c8452f', '#3f4f63', '#8d2d58', '#4f7a4a'], walls = ['#f0e6d0', '#e9c98c', '#b9d3d6', '#f3d9cf'];
+  ISLES.forEach(({ x, z, r }, i) => {
+    const s = shelf(i), turn = Math.atan2(-x, -z), at = (a: number, d: number): [number, number] => [x + Math.sin(turn + a) * d, z + Math.cos(turn + a) * d], [hx, hz] = at(0.5, r * 0.22);
+    p.push(part(tube(r * 0.92, r * 1.05, 4, 13), '#6d6761', [x, -0.4, z], [0, i, 0]), part(tube(r * 0.86, r * 0.94, 0.5, 13), '#e2cf9f', [x, 1.5, z], [0, i, 0]), part(tube(r * 0.42, r * 0.66, 1.5, 10), '#6f8f54', [at(Math.PI, r * 0.16)[0], 2.4, at(Math.PI, r * 0.16)[1]]),
+      part(box(3.6, 2.8, 3.2), walls[i], [hx, 4.3, hz], [0, turn, 0]), part(new THREE.ConeGeometry(3, 1.9, 4), roofs[i], [hx, 6.6, hz], [0, turn + Math.PI / 4, 0]), part(box(2.6, 0.2, 5.5), '#94683f', [s.x - Math.sin(turn + Math.PI) * 3, 1.5, s.z - Math.cos(turn + Math.PI) * 3], [0, turn, 0]));
+    const [dx, dz] = [Math.sin(turn), Math.cos(turn)]; lit.push(part(box(0.9, 0.9, 0.1), '#ffffff', [hx + dx * 1.63 + dz * 0.8, 4.5, hz + dz * 1.63 - dx * 0.8], [0, turn, 0])); p.push(part(box(0.8, 1.6, 0.1), '#5b3a26', [hx + dx * 1.63 - dz * 0.7, 3.8, hz + dz * 1.63 + dx * 0.7], [0, turn, 0]));
+    for (const a of i === 2 ? [2.4] : [2.2, 3.1, 4.0]) { const [tx, tz] = at(a, r * 0.5); p.push(part(tube(0.14, 0.2, 1.6, 6), '#6b4630', [tx, 3.4, tz]), part(new THREE.ConeGeometry(1.2, 3.2, 7), '#4f7a4a', [tx, 5.4, tz]), part(new THREE.ConeGeometry(0.85, 2.2, 7), '#5f8a55', [tx, 6.7, tz])); }
+    // something of its own: puffins, a kettle, goats, a biscuit
+    const [ox, oz] = at(-0.9, r * 0.55), y = 1.8;
+    if (i === 0) for (const k of [0, 1, 2]) { const [a, b] = at(-1.1 + k * 0.35, r * 0.72); p.push(part(new THREE.SphereGeometry(0.34, 8, 6), '#22262c', [a, y + 0.4, b], [0, 0, 0], [0.9, 1.3, 0.9]), part(new THREE.SphereGeometry(0.27, 8, 6), '#f7f3ea', [a + dx * 0.14, y + 0.42, b + dz * 0.14], [0, 0, 0], [0.8, 1.2, 0.8]), part(new THREE.ConeGeometry(0.1, 0.3, 5), '#f08a24', [a + dx * 0.38, y + 0.72, b + dz * 0.38], [Math.PI / 2, 0, -turn])); }
+    if (i === 1) p.push(part(new THREE.SphereGeometry(1.2, 12, 9), '#8c98a3', [ox, y + 1, oz], [0, 0, 0], [1, 0.85, 1]), part(tube(0.12, 0.26, 1.2, 7), '#8c98a3', [ox + 1.3, y + 1.3, oz], [0, 0, -0.8]), part(new THREE.TorusGeometry(0.75, 0.1, 6, 14, Math.PI), '#2b2f36', [ox, y + 1.8, oz]), part(new THREE.SphereGeometry(0.2, 7, 6), '#2b2f36', [ox, y + 2.1, oz]));
+    if (i === 2) for (const k of [0, 1]) { const [a, b] = at(-1.2 + k * 0.6, r * 0.62); p.push(part(box(0.55, 0.6, 1.1), '#f3eee2', [a, y + 0.8, b], [0, k * 1.4, 0]), part(box(0.34, 0.4, 0.5), '#f3eee2', [a + Math.sin(k * 1.4) * 0.75, y + 1.25, b + Math.cos(k * 1.4) * 0.75], [0, k * 1.4, 0]), part(new THREE.ConeGeometry(0.07, 0.4, 5), '#7b6a58', [a + Math.sin(k * 1.4) * 0.65, y + 1.6, b + Math.cos(k * 1.4) * 0.65]), ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([u, v]) => part(box(0.12, 0.55, 0.12), '#d9d0bd', [a + u * 0.2, y + 0.27, b + v * 0.32]))); }
+    if (i === 3) { p.push(part(tube(1.5, 1.5, 0.45, 18), '#c98f4e', [ox, y + 1.4, oz], [Math.PI / 2 - 0.25, 0, -turn])); for (let k = 0; k < 6; k++) p.push(part(new THREE.SphereGeometry(0.16, 6, 5), '#5b3a26', [ox + Math.cos(k * 1.05) * 0.85 * dz + dx * 0.24, y + 1.4 + Math.sin(k * 1.05) * 0.85, oz - Math.cos(k * 1.05) * 0.85 * dx + dz * 0.24])); }
+  });
+  const g = new THREE.Group(); g.add(solid(p, false), new THREE.Mesh(mergeGeometries(lit), new THREE.MeshBasicMaterial({ color: '#ffd08a' }))); return g;
 }
 
 export function makeLighthouse(): THREE.Object3D {
@@ -190,14 +249,23 @@ export function makeCrane(): CraneModel {
 }
 
 export interface SailorModel { group: THREE.Group; pose(t: number, speed: number, work: number): void }
+/** What sits on the head: see FINDS.hat. */
+function hat(n: number, coat: string): THREE.BufferGeometry[] {
+  const ball = (r: number, c: string, at: V3) => part(new THREE.SphereGeometry(r, 9, 7), c, at), cap = (c: string) => part(new THREE.SphereGeometry(0.185, 10, 6, 0, 7, 0, 1.5), c, [0, 1.12, -0.005]);
+  if (n === 1) return [part(tube(0.15, 0.18, 0.13, 12), '#e8c878', [0, 1.25, 0]), part(tube(0.34, 0.36, 0.03, 14), '#dcb964', [0, 1.18, 0]), part(tube(0.183, 0.186, 0.045, 12), '#c8452f', [0, 1.215, 0])];
+  if (n === 2) return [cap('#2f6f9f'), part(tube(0.195, 0.195, 0.07, 12), '#f3f6f8', [0, 1.14, 0]), ball(0.075, '#f3f6f8', [0, 1.35, 0])];
+  if (n === 3) return [part(tube(0.17, 0.17, 0.16, 12), '#ffffff', [0, 1.22, 0]), ball(0.15, '#ffffff', [0.07, 1.36, 0.02]), ball(0.15, '#ffffff', [-0.08, 1.36, 0.03]), ball(0.15, '#f4f4f4', [0, 1.37, -0.08])];
+  if (n >= 4) { const top = n === 4 ? '#f7f3ea' : '#1f3550'; return [part(tube(0.24, 0.19, 0.09, 14), top, [0, 1.25, 0]), part(tube(0.185, 0.185, 0.06, 12), '#1c2026', [0, 1.18, 0]), part(tube(0.17, 0.17, 0.02, 12), '#1c2026', [0, 1.155, 0.1]), ball(0.035, '#e8b84a', [0, 1.21, 0.185]), ...(n > 4 ? [part(tube(0.243, 0.243, 0.025, 14), '#e8b84a', [0, 1.285, 0])] : [])]; }
+  return [part(new THREE.SphereGeometry(0.185, 10, 6, 0, 7, 0, 1.45), coat, [0, 1.12, -0.01]), part(tube(0.2, 0.29, 0.05, 12), coat, [0, 1.13, -0.04])];
+}
 /** A small sailor in a yellow raincoat. */
-export function makeSailor(coat = '#f2b632'): SailorModel {
+export function makeSailor(coat = '#f2b632', wears = 0): SailorModel {
   const group = new THREE.Group(), body = new THREE.Group(), skin = '#e3a27a', navy = '#26415a';
   body.add(solid([
     part(tube(0.17, 0.25, 0.52, 10), coat, [0, 0.62, 0]), part(tube(0.255, 0.26, 0.05, 10), '#d99a1e', [0, 0.37, 0]), part(tube(0.12, 0.17, 0.1, 10), navy, [0, 0.91, 0]),
     part(new THREE.SphereGeometry(0.17, 10, 8), skin, [0, 1.07, 0]), part(new THREE.SphereGeometry(0.03, 6, 5), '#d08a62', [0, 1.05, 0.17]),
     part(new THREE.SphereGeometry(0.022, 6, 5), '#2b2320', [0.06, 1.1, 0.155]), part(new THREE.SphereGeometry(0.022, 6, 5), '#2b2320', [-0.06, 1.1, 0.155]),
-    part(new THREE.SphereGeometry(0.185, 10, 6, 0, 7, 0, 1.45), coat, [0, 1.12, -0.01]), part(tube(0.2, 0.29, 0.05, 12), coat, [0, 1.13, -0.04]),
+    ...hat(wears, coat),
     part(box(0.03, 0.03, 0.02), navy, [0, 0.72, 0.21]), part(box(0.03, 0.03, 0.02), navy, [0, 0.58, 0.235]),
   ]));
   const limb = (x: number, y: number, parts: THREE.BufferGeometry[]) => { const g = new THREE.Group(); g.position.set(x, y, 0); g.add(solid(parts)); return g; };

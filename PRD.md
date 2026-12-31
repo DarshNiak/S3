@@ -128,8 +128,8 @@ A career has eight ranks and takes about 100 hours. Ranks come quickly at first:
 
 | Rank | Total XP | About | Opens |
 | --- | --- | --- | --- |
-| Deckhand | 0 | Start | Rowing boat, courier runs, repairs |
-| Bosun’s Mate | 200 | 0.5 h | The crew’s first motor boat, salvage winch |
+| Deckhand | 0 | Start | Courier runs, repairs, salvage |
+| Bosun’s Mate | 200 | 0.5 h | Big wrecks, a mate’s cap |
 | Bosun | 900 | 2 h | Relight jobs, night work |
 | Skipper | 2,700 | 6 h | Tugboat, rescue jobs, second region |
 | Salvor | 6,750 | 15 h | Deep wrecks, crane, storm runs |

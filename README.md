@@ -3,9 +3,14 @@
 A 3D co-op sailing game for one to four friends, in the browser. Take short jobs on a small salvage boat and bring the
 lighthouses back to life. The full design is in [`PRD.md`](PRD.md).
 
-**Status: milestone M2 (together).** One full salvage job, alone or with up to three friends: sail to a wreck, lift three odd
-things out of the water, bring them home without losing them, and get paid. Tap the people button to start a crew, then share
-the code or the link; friends land on deck even in the middle of a job. `?job=3` in the address repeats one job.
+**Status: milestone M3 (first hour).** Alone or with up to three friends: pick a job, do it, get paid, open one find.
+
+- **Jobs:** a post round to three places, three dark buoys to mend, a wreck to salvage, and a big wreck from the second rank on.
+- **Career:** coins, XP and the first three ranks (`src/career.ts` holds every number). Coins are saved but cannot be spent yet.
+- **Finds:** 19 paints, flags, hats, horns and pets, for looks only. The odds are shown in the logbook; a rare one comes by the tenth job.
+- **Saving:** the career and the trip under way are kept in this browser (`harbour-lights.career`, `harbour-lights.trip`). There is
+  no copy anywhere else until cloud saves (M5), so clearing the browser's data loses them.
+- `?job=3` in the address repeats one wreck, `?job=3&kind=courier` (or `repair`, `bigwreck`) another kind of job. Such trips are not saved, pay is.
 
 - **Wheel** steers. **Crane** (behind the wheelhouse) lifts. **Engine** (right side of the wheelhouse): stoke for up to a
   quarter more speed, but too much coal blows off steam. **Searchlight** (at the bow) finds bottles worth 20 coins each.

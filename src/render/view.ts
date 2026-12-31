@@ -6,7 +6,7 @@ import { Props, type Look } from './props';
 import { heightAt } from '../sim/waves';
 import { BUOYS } from '../sim/world';
 import type { Controls } from '../input';
-import { makeBoat, makeBuoys, makeHarbour, makeLighthouse } from './models';
+import { makeBoat, makeBuoys, makeHarbour, makeIsles, makeLighthouse } from './models';
 import { floatOn, Sea } from './sea';
 import { HAZE, makeSky, SUN } from './sky';
 
@@ -16,6 +16,7 @@ const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 export function framing(w: number, h: number, post: Post = 'helm') {
   if (post === 'lamp') return h > w ? { dist: 27, pitch: 0.5, fov: 60, lift: 1 } : { dist: 21, pitch: 0.42, fov: 50, lift: 1 };
   if (post === 'walk' || post === 'engine') return h > w ? { dist: 10.5, pitch: 0.62, fov: 58, lift: 0 } : { dist: 8, pitch: 0.55, fov: 48, lift: 0.2 };
+  if (post === 'mend') return h > w ? { dist: 13, pitch: 0.55, fov: 58, lift: 0.3 } : { dist: 10, pitch: 0.48, fov: 48, lift: 0.4 };
   if (post === 'winch') return h > w ? { dist: 15.5, pitch: 0.86, fov: 58, lift: -1.2 } : { dist: 12, pitch: 0.8, fov: 48, lift: -0.3 };
   return h > w ? { dist: 19, pitch: 0.33, fov: 60, lift: 1.4 } : { dist: 15, pitch: 0.29, fov: 48, lift: 2.0 };
 }
@@ -46,7 +47,7 @@ export class View {
     this.sun.shadow.mapSize.set(1024, 1024);
     const s = this.sun.shadow.camera; s.left = s.bottom = -7; s.right = s.top = 7; s.near = 5; s.far = 60;
     this.sun.shadow.normalBias = 0.05;
-    this.scene.add(this.sky, this.sea.group, this.boat.group, makeHarbour(), makeLighthouse(), ...this.buoys, this.sun, this.sun.target, new THREE.HemisphereLight('#b9cdec', '#5b5148', 1.9));
+    this.scene.add(this.sky, this.sea.group, this.boat.group, makeHarbour(), makeLighthouse(), makeIsles(), ...this.buoys.map(b => b.group), this.sun, this.sun.target, new THREE.HemisphereLight('#b9cdec', '#5b5148', 1.9));
     this.props = new Props(this.scene, this.boat.group);
     const fill = new THREE.DirectionalLight('#a9c4ea', 0.9); fill.position.set(0.5, 0.7, -1); this.scene.add(fill);
   }
@@ -105,7 +106,9 @@ export class View {
     g.position.set(b.x, b.y, b.z); g.rotation.set(b.pitch, b.heading, b.roll, 'YXZ');
     this.boat.flag.rotation.y = Math.sin(t * 7) * 0.22 + 0.15;
     this.boat.lamp.scale.setScalar(2.1 + Math.sin(t * 3.1) * 0.12);
-    this.buoys.forEach((o, i) => floatOn(o, BUOYS[i].x, BUOYS[i].z, t, 1.6));
+    const dark = game.job && !game.job.done ? game.job.lamps : [];
+    this.buoys.forEach((o, i) => { const l = dark.find(l => l.buoy === i); o.light(!l || l.fix === 1, l?.fix ?? 1); floatOn(o.group, BUOYS[i].x, BUOYS[i].z, t, 1.6); });
+    this.boat.wear(look.ship);
     this.sea.update(b, t, dt); this.props.update(game, me, look, dt);
     this.sun.target.position.set(b.x, b.y + 1, b.z); this.sun.position.copy(this.sun.target.position).addScaledVector(SUN, 30);
 
@@ -114,7 +117,7 @@ export class View {
     for (const n of ['dist', 'pitch', 'fov', 'lift'] as const) f[n] += (to[n] - f[n]) * k;
     if (Math.abs(this.camera.fov - f.fov) > 0.01) { this.camera.fov = f.fov; this.camera.updateProjectionMatrix(); }
     const s = mine ?? { x: 0, z: 0 }, cr = game.crane, l = game.lamp;
-    const at = this.post === 'walk' || this.post === 'engine' ? toWorld(b, s.x, DECK + 0.8, s.z) : this.post === 'lamp' ? toWorld(b, l.x * 0.35, 1, l.z * 0.35) : this.post === 'winch' ? toWorld(b, cr.x * 0.55, DECK + 0.6, -1.7 + (cr.z + 1.7) * 0.5) : { x: b.x, y: b.y * 0.5, z: b.z };
+    const at = this.post === 'walk' || this.post === 'engine' || this.post === 'mend' ? toWorld(b, s.x, DECK + 0.8, s.z) : this.post === 'lamp' ? toWorld(b, l.x * 0.35, 1, l.z * 0.35) : this.post === 'winch' ? toWorld(b, cr.x * 0.55, DECK + 0.6, -1.7 + (cr.z + 1.7) * 0.5) : { x: b.x, y: b.y * 0.5, z: b.z };
     // the point looked at is kept relative to the boat, so gliding never lags behind a moving boat
     this.focus.x += (at.x - b.x - this.focus.x) * k; this.focus.y += (at.y - this.focus.y) * k; this.focus.z += (at.z - b.z - this.focus.z) * k;
     const fx = b.x + this.focus.x, fy = this.focus.y, fz = b.z + this.focus.z, a = this.back + this.orbit, p = f.pitch + this.tilt, d = f.dist * this.zoom * (1 + 0.1 * clamp(b.u / 11, 0, 1));

@@ -130,7 +130,7 @@ async function job(browser, url, name, opts) {
   await W(() => document.querySelector('.paid').open); await page.waitForTimeout(900); await shot('paid');
   assert.match(await page.locator('.total').innerText(), /[1-9]\d+ coins/);
   const [stop, next] = await Promise.all(['[data-stop]', '[data-next]'].map(q => page.locator(q).boundingBox())); assert(Math.abs(stop.width - next.width) < 2 && stop.height === next.height, 'stopping is as easy as going on');
-  await page.locator('[data-next]').click(); await W(() => !window.harbour.game.job.done);
+  await page.locator('[data-next]').click(); await page.locator('[data-kind=salvage]').click(); await W(() => !window.harbour.game.job.done && window.harbour.game.job.kind === 'salvage');
   assert.deepEqual(errors, []); await ctx.close();
   return `${name}: ok`;
 }
@@ -178,9 +178,12 @@ async function crew(browser, url) {
   await Promise.all([...crewOf(3), W(C.page, () => window.harbour.game.crew.length === 3)]); await C.page.waitForTimeout(500);
   await A.page.evaluate(() => Object.assign(window.harbour.game.crew.find(s => s.coat === 2), { x: 0, z: 2.4 })); await W(C.page, () => /Light/.test(document.querySelector('.act').textContent)); await C.page.locator('.act').tap();
   await W(B.page, () => window.harbour.game.lamp.on); await C.page.waitForTimeout(1500); await Promise.all([C.shot('light'), B.shot('three')]);
+  // the job is done: everyone aboard is paid into their own career
+  await A.page.evaluate(() => window.harbour.game.job.loads.forEach(l => { l.at = 'home'; })); await Promise.all([A, B, C].map(p => W(p.page, () => document.querySelector('.paid').open && window.harbour.career.jobs === 1 && window.harbour.career.xp > 0)));
+  await C.page.locator('.gift').click(); await C.shot('find'); await C.page.locator('[data-next]').click(); await C.page.locator('[data-kind=courier]').click(); await Promise.all([A, B, C].map(p => W(p.page, () => window.harbour.game.job.kind === 'courier' && !document.querySelector('.paid').open)));
   // the host's phone goes away: the trip goes on
   const z = await B.page.evaluate(() => window.harbour.boat.z); await A.ctx.close(); const t1 = Date.now();
-  await Promise.race([B, C].map(p => W(p.page, () => window.harbour.session.role === 'host'))); const back = Date.now() - t1;
+  await Promise.race([B, C].map(p => W(p.page, () => window.harbour?.session?.role === 'host'))); const back = Date.now() - t1;
   await W(B.page, () => window.harbour.game.crew.length === 2 && window.harbour.session.role !== 'finding'); await W(C.page, () => window.harbour.game.crew.length === 2); const gone = Date.now() - t1;
   const roles = await Promise.all([B, C].map(p => p.page.evaluate(() => window.harbour.session.role))); assert.deepEqual([...roles].sort(), ['guest', 'host']);
   assert(await B.page.evaluate(was => window.harbour.boat.z > was - 5 && window.harbour.me.post === 'helm', z), 'still at the wheel, still under way');
@@ -189,6 +192,36 @@ async function crew(browser, url) {
   await C.page.reload(); await W(C.page, () => window.harbour?.session && window.harbour.session.role !== 'finding' && window.harbour.game.crew.length === 2);
   assert.deepEqual([...A.errors, ...B.errors, ...C.errors].filter(e => !/WebSocket connection to 'ws:\/\/localhost/.test(e)), []); await Promise.all([B.ctx.close(), C.ctx.close()]); r.close();
   return `crew: ok, joined in ${(took / 1000).toFixed(1)} s, sailed on ${(back / 1000).toFixed(1)} s after the host left (name gone after ${(gone / 1000).toFixed(1)} s)`;
+}
+// A newcomer's first evening: a post round, a find, a repair with real taps; closing the page loses nothing.
+async function career(browser, url, name, opts) {
+  const { page, ctx, errors, shot } = await open(browser, url, name, opts), W = (f, a) => page.waitForFunction(f, a, { timeout: 30000 }), tap = async s => { await page.locator(s).click(); };
+  await W(() => window.harbour.game.job.kind === 'courier' && window.harbour.game.job.loads.every(l => l.at === 'deck')); await shot('post');
+  await tap('.log-btn'); await page.waitForTimeout(400); await shot('log-new'); await tap('.log [data-close]');
+  const fresh = () => W(() => window.harbour?.view.renderer.info.render.frame > 2);
+  for (let n = 1; n <= 3; n++) {
+    await page.evaluate(() => { const H = window.harbour, to = H.view.props.goal.position; const d = Math.hypot(to.x, to.z) || 1; Object.assign(H.boat, { x: to.x - (to.x / d) * 17, z: to.z - (to.z / d) * 17, heading: 0.8, u: 0, v: 0, yaw: 0 }); });
+    await W(n => window.harbour.game.job.loads.filter(l => l.at === 'home').length === n, n); if (n === 1) { await page.waitForTimeout(900); await shot('isle'); await page.reload(); await fresh(); assert.equal(await page.evaluate(() => window.harbour.game.job.loads.filter(l => l.at === 'home').length), 1, 'the trip goes on after closing the page'); }
+  }
+  await W(() => document.querySelector('.paid').open); await tap('.gift'); await page.waitForTimeout(1700); await shot('paid');
+  const had = await page.evaluate(() => { const c = window.harbour.career; return [c.coins, c.xp, c.has.length]; }); assert(had[0] > 100 && had[1] >= 30 && had[2] === 1, String(had));
+  await page.locator('.find button').click(); assert.equal(await page.evaluate(() => Object.values(window.harbour.career.wear).filter(Boolean).length), 1);
+  await tap('[data-next]'); await page.waitForTimeout(300); await shot('board'); assert(await page.locator('[data-kind=bigwreck]').isDisabled(), 'big wrecks wait for the first promotion');
+  const boxes = await page.locator('.offers button').evaluateAll(b => b.map(q => q.scrollWidth <= q.clientWidth + 1)); assert(boxes.every(Boolean), 'offers fit');
+  await tap('[data-kind=repair]'); await W(() => window.harbour.game.job.kind === 'repair');
+  await page.evaluate(() => { const H = window.harbour, l = H.game.job.lamps[0]; Object.assign(H.boat, { x: l.x + 4, z: l.z, u: 0, v: 0, yaw: 0 }); });
+  await W(() => /Repair/.test(document.querySelector('.act').textContent)); await tap('.act'); await W(() => window.harbour.me.post === 'mend' && !document.querySelector('.tip').hidden); await page.waitForTimeout(700); await shot('mend');
+  const tip = await page.locator('.tip').boundingBox(), act = await page.locator('.act').boundingBox(); assert(tip.y + tip.height < act.y || tip.x > act.x + act.width || tip.x + tip.width < act.x, 'the tip leaves the button free');
+  await tap('.tip button'); for (const end = Date.now() + 25000; Date.now() < end && await page.evaluate(() => window.harbour.me.post === 'mend');) { await page.keyboard.press('KeyE'); await page.waitForTimeout(150); }
+  await W(() => window.harbour.game.job.lamps[0].fix === 1 && window.harbour.me.post === 'helm');
+  // almost promoted, and lucky: see the big moments
+  await page.evaluate(() => { const c = JSON.parse(localStorage['harbour-lights.career']); c.xp = 190; c.has = ['paint6', 'pet1', 'pet2', 'hat1', 'flag4', 'horn1']; c.wear = { paint: 6, flag: 4, hat: 1, horn: 1, pet: 2 }; localStorage['harbour-lights.career'] = JSON.stringify(c); });
+  await page.reload(); await fresh(); assert.equal(await page.evaluate(() => window.harbour.game.job.lamps[0].fix), 1); await page.keyboard.press('KeyE'); await page.waitForTimeout(2500); await shot('dressed');
+  await page.evaluate(() => window.harbour.game.job.lamps.forEach(l => { l.fix = 1; })); await W(() => document.querySelector('.paid').open); await page.waitForTimeout(1500); await shot('promoted'); assert.match(await page.locator('.promo').innerText(), /Bosun’s Mate/);
+  await tap('[data-stop]'); await tap('.log-btn'); await page.waitForTimeout(1500); await shot('log'); await tap('.log [data-close]');
+  await page.reload(); await fresh(); assert.equal(await page.evaluate(() => window.harbour.game.job), null); assert(await page.locator('.next').isVisible(), 'choose a job'); assert.equal(await page.evaluate(() => window.harbour.career.jobs), 2);
+  assert.deepEqual(errors, []); await ctx.close();
+  return `${name}: ok`;
 }
 async function laptop(browser, url) {
   const { page, ctx, errors, shot } = await open(browser, url, 'laptop', { viewport: { width: 1280, height: 760 } });
@@ -215,7 +248,7 @@ async function laptop(browser, url) {
   const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] });
   const only = process.env.ONLY, plays = [() => phone(browser, url, 'portrait', devices['iPhone 13']), () => phone(browser, url, 'landscape', devices['iPhone 13 landscape']), () => laptop(browser, url),
     () => job(browser, url, 'job-portrait', { ...devices['iPhone 13'], deviceScaleFactor: 1 }), () => job(browser, url, 'job-laptop', { viewport: { width: 1280, height: 760 } }),
-    () => wheel(browser, url, 'wheel-portrait', devices['iPhone 13']), () => wheel(browser, url, 'wheel-landscape', devices['iPhone 13 landscape']), () => wheel(browser, url, 'wheel-small', { ...devices['iPhone SE'], viewport: { width: 320, height: 520 } }), () => wheel(browser, url, 'wheel-laptop', { viewport: { width: 1280, height: 760 }, hasTouch: true }), () => crew(browser, url)];
+    () => wheel(browser, url, 'wheel-portrait', devices['iPhone 13']), () => wheel(browser, url, 'wheel-landscape', devices['iPhone 13 landscape']), () => wheel(browser, url, 'wheel-small', { ...devices['iPhone SE'], viewport: { width: 320, height: 520 } }), () => wheel(browser, url, 'wheel-laptop', { viewport: { width: 1280, height: 760 }, hasTouch: true }), () => crew(browser, url), () => career(browser, url, 'career-portrait', { ...devices['iPhone 13'], deviceScaleFactor: 1 }), () => career(browser, url, 'career-small', { ...devices['iPhone SE'], deviceScaleFactor: 1, viewport: { width: 320, height: 520 } }), () => career(browser, url, 'career-landscape', { ...devices['iPhone 13 landscape'], deviceScaleFactor: 1 }), () => career(browser, url, 'career-laptop', { viewport: { width: 1280, height: 760 } })];
   const all = await Promise.allSettled(plays.filter((_, i) => !only || only.split(',').includes(String(i))).map(p => p()));
   await browser.close(); server.close();
   for (const r of all) console.log(r.status === 'fulfilled' ? r.value : `FAILED ${r.reason?.stack || r.reason}`);
