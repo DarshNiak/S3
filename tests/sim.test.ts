@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { compass, newBoat, stepBoat, STEP, TOP_SPEED, type Boat, type Input } from '../src/sim/boat';
 import { heightAt, MAX_HEIGHT, WAVES_GLSL } from '../src/sim/waves';
 import { EDGE, LIGHTHOUSE } from '../src/sim/world';
-import { FULL_LOCK, Helm, turnBetween } from '../src/helm';
-import { keysToInput, stickToInput } from '../src/input';
+import { FULL_LOCK, Helm, LEVER_BACK, turnBetween, WHEEL_BACK } from '../src/helm';
+import { DoubleTap, keysToInput, stickToInput } from '../src/input';
 
 function sail(b: Boat, input: Input, seconds: number, each?: (hit: number, t: number) => void) {
   for (let i = 0; i < seconds / STEP; i++) { const h = stepBoat(b, input, i * STEP); each?.(h, i * STEP); }
@@ -93,6 +93,17 @@ describe('ship’s wheel and lever', () => {
     const n = new Helm(); n.grab(); n.turn(9); n.release(true); run(n, 1); expect(n.angle).toBe(0);
   });
   it('goes back to the middle when asked', () => { const h = new Helm(); h.grab(); h.turn(-700); h.release(true); h.centre(); run(h, 2); expect(h.angle).toBe(0); });
+  it('returns to the middle at a steady speed, wheel and lever', () => {
+    const h = new Helm(); h.grab(); h.turn(700); h.release(true); h.setLever(1); h.releaseLever(); h.centre(); h.idle();
+    let a = h.angle, l = h.lever;
+    for (let i = 0; i < 30; i++) { h.step(1 / 60, none); expect(a - h.angle).toBeCloseTo(WHEEL_BACK / 60); expect(l - h.lever).toBeCloseTo(LEVER_BACK / 60); a = h.angle; l = h.lever; }
+    run(h, 1); expect(h.input).toEqual({ throttle: 0, steer: 0 });
+  });
+  it('knows a double tap from drags and slow taps', () => {
+    const d = new DoubleTap(); expect(d.down(0, 0, 0)).toBe(false); d.up(80); expect(d.down(5, 0, 250)).toBe(true); d.up(300); expect(d.down(5, 0, 400)).toBe(false);
+    const s = new DoubleTap(); s.down(0, 0, 0); s.up(80); expect(s.down(0, 0, 900)).toBe(false);
+    const m = new DoubleTap(); m.down(0, 0, 0); m.moved(40, 0); m.up(100); expect(m.down(0, 0, 200)).toBe(false); // hand over hand
+  });
   it('lever keeps its place and rests at idle', () => {
     const h = new Helm(); h.setLever(0.6); h.releaseLever(); run(h, 3); expect(h.input.throttle).toBe(0.6);
     h.setLever(-0.05); h.releaseLever(); expect(h.lever).toBe(0);

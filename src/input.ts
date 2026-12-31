@@ -20,6 +20,21 @@ export function keysToInput(down: Set<string>): Input {
 
 const GAME_KEYS = /^(Key[WASDE]|Arrow(Up|Down|Left|Right)|Space)$/;
 
+const TAP_MS = 300, TAP_GAP = 350, TAP_MOVE = 12;
+/** Tells a double tap from drags: both presses must be short and still, and close together. */
+export class DoubleTap {
+  private x = 0; private y = 0; private t = 0; private still = false; private lastTap = -1e9; private lastX = 0; private lastY = 0;
+  /** Finger down; true = this is the second tap. */
+  down(x: number, y: number, t: number): boolean {
+    const twice = t - this.lastTap < TAP_GAP && Math.hypot(x - this.lastX, y - this.lastY) < 40;
+    this.x = x; this.y = y; this.t = t; this.still = !twice; this.lastTap = -1e9;
+    return twice;
+  }
+  /** Finger moved; true once it has gone far enough to be a drag. */
+  moved(x: number, y: number): boolean { const far = Math.hypot(x - this.x, y - this.y) > TAP_MOVE; if (far) this.still = false; return far; }
+  up(t: number) { if (this.still && t - this.t < TAP_MS) { this.lastTap = t; this.lastX = this.x; this.lastY = this.y; } this.still = false; }
+}
+
 export type SteerType = 'stick' | 'wheel';
 export interface HelmParts { wheel: HTMLElement; bar: HTMLElement; lever: HTMLElement }
 
@@ -95,33 +110,51 @@ export class Controls {
 
   private wireHelm({ wheel, bar, lever }: HelmParts) {
     const h = this.helm;
-    let id = -1, dir = 0, at = 0;
+    const wheelTap = new DoubleTap(), leverTap = new DoubleTap();
+    // after a double tap the control moves by itself: the thumb must really drag to take it back
+    let id = -1, dir = 0, at = 0, auto = false;
     const where = (e: PointerEvent) => {
       const r = wheel.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
       return { deg: (Math.atan2(y, x) * 180) / Math.PI, far: Math.hypot(x, y) > r.width * 0.1 };
     };
     wheel.addEventListener('pointerdown', e => {
       if (id >= 0) return;
-      id = e.pointerId; wheel.setPointerCapture(id); dir = where(e).deg; at = e.timeStamp; h.grab(); this.onStart();
+      id = e.pointerId; wheel.setPointerCapture(id); dir = where(e).deg; at = e.timeStamp; this.onStart();
+      auto = wheelTap.down(e.clientX, e.clientY, at);
+      if (auto) h.centre(); else h.grab();
     });
     wheel.addEventListener('pointermove', e => {
       if (e.pointerId !== id) return;
-      const w = where(e);
+      const w = where(e), drag = wheelTap.moved(e.clientX, e.clientY);
+      if (auto && drag) { auto = false; dir = w.deg; h.grab(); }
+      if (auto) return;
       if (w.far) h.turn(turnBetween(dir, w.deg), Math.max(0.004, (e.timeStamp - at) / 1000)); // the hub itself has no direction
       dir = w.deg; at = e.timeStamp;
     });
-    const let_go = (e: PointerEvent) => { if (e.pointerId === id) { id = -1; h.release(e.timeStamp - at > 70); } };
+    const let_go = (e: PointerEvent) => { if (e.pointerId === id) { id = -1; wheelTap.up(e.timeStamp); if (!auto) h.release(e.timeStamp - at > 70); auto = false; } };
     wheel.addEventListener('pointerup', let_go); wheel.addEventListener('lostpointercapture', let_go);
     bar.addEventListener('pointerdown', () => h.centre());
 
-    let lid = -1;
+    let lid = -1, from = 0, leverAuto = false;
+    const spot = (e: PointerEvent) => { const r = lever.getBoundingClientRect(); return (r.top + r.height / 2 - e.clientY) / (r.height / 2 - 26); };
     const slide = (e: PointerEvent) => {
-      const r = lever.getBoundingClientRect(), v = (r.top + r.height / 2 - e.clientY) / (r.height / 2 - 26);
+      const v = spot(e) + from;
       h.setLever(Math.abs(v) < 0.07 ? 0 : v);
     };
-    lever.addEventListener('pointerdown', e => { if (lid >= 0) return; lid = e.pointerId; lever.setPointerCapture(lid); slide(e); this.onStart(); });
-    lever.addEventListener('pointermove', e => { if (e.pointerId === lid) slide(e); });
-    const drop = (e: PointerEvent) => { if (e.pointerId === lid) { lid = -1; h.releaseLever(); } };
+    lever.addEventListener('pointerdown', e => { if (lid >= 0) return; lid = e.pointerId; lever.setPointerCapture(lid); this.onStart();
+      leverAuto = leverTap.down(e.clientX, e.clientY, e.timeStamp);
+      // on the handle: move with the thumb, no jump. Elsewhere on the lever: go straight to the thumb
+      const off = h.lever - spot(e), onGrip = Math.abs(off) * (lever.offsetHeight / 2 - 26) <= 24;
+      from = onGrip ? off : 0;
+      if (leverAuto) h.idle(); else if (!onGrip) slide(e);
+    });
+    lever.addEventListener('pointermove', e => { 
+      if (e.pointerId !== lid) return;
+      const drag = leverTap.moved(e.clientX, e.clientY);
+      if (leverAuto && drag) { leverAuto = false; from = h.lever - spot(e); }
+      if (!leverAuto) slide(e);
+    });
+    const drop = (e: PointerEvent) => { if (e.pointerId === lid) { lid = -1; leverTap.up(e.timeStamp); h.releaseLever(); } };
     lever.addEventListener('pointerup', drop); lever.addEventListener('lostpointercapture', drop);
   }
 

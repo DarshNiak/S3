@@ -46,7 +46,7 @@ export class Hud {
       <dialog class="sheet" aria-labelledby="steer-title"><h2 id="steer-title">Steering</h2>
         <div class="choices">
           <button data-steer="stick"><svg viewBox="-100 -100 200 200" aria-hidden="true"><circle r="78" fill="none" stroke="currentColor" stroke-width="8" opacity=".5"/><circle cx="16" cy="-26" r="38" fill="#e5b56a"/></svg><b><span class="on-touch">Joystick</span><span class="on-keys">Direct keys</span></b><span>One control for speed and turning. Let go and the boat slows down.</span></button>
-          <button data-steer="wheel">${WHEEL.replace(/id="(\w+)"/g, 'id="$1-2"').replace(/url\(#(\w+)\)/g, 'url(#$1-2)')}<b>Ship’s wheel</b><span>A wheel that turns two times each way, and a gas and brake lever. Both stay where you leave them.</span></button>
+          <button data-steer="wheel">${WHEEL.replace(/id="(\w+)"/g, 'id="$1-2"').replace(/url\(#(\w+)\)/g, 'url(#$1-2)')}<b>Ship’s wheel</b><span>A wheel that turns two times each way, and a gas and brake lever. Both stay where you leave them. Double-tap to centre.</span></button>
         </div><button class="done">Done</button></dialog>`;
     const q = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!;
     this.zone = q('.zone'); this.base = q('.base'); this.knob = q('.knob'); this.act = q('.act');

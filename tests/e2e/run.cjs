@@ -12,7 +12,7 @@ const server = http.createServer((q, r) => {
   r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'text/plain' }).end(fs.readFileSync(f));
 });
 const state = p => p.evaluate(() => { const b = window.harbour.boat; return { x: b.x, z: b.z, u: b.u, heading: b.heading, power: b.power, input: window.harbour.input }; });
-const until = (p, f) => p.waitForFunction(f, null, { timeout: 45000 });
+const until = (p, f) => p.waitForFunction(f, null, { timeout: 20000 });
 
 async function open(browser, url, name, opts) {
   const ctx = await browser.newContext(opts), page = await ctx.newPage(), errors = [];
@@ -69,6 +69,16 @@ async function wheel(browser, url, name, device) {
   await page.waitForTimeout(150); await touch(cdp, 'touchEnd', []);
   const angle = await page.evaluate(() => window.harbour.helm.angle); assert(Math.abs(angle - 540) < 30, `wheel turned 1.5 times: ${angle}`);
   await until(page, () => window.harbour.boat.yaw < -0.25); await shot('turning');
+  // finger timing is stamped on the events, so a busy test machine does not turn quick taps into slow ones
+  const tap2 = async ([x, y]) => {
+    const t0 = Date.now() / 1000;
+    for (const [type, at] of [['touchStart', 0], ['touchEnd', 0.07], ['touchStart', 0.2], ['touchEnd', 0.27]]) await cdp.send('Input.dispatchTouchEvent', { type, timestamp: t0 + at, touchPoints: type === 'touchStart' ? [{ x, y }] : [] });
+  };
+  await tap2([cx + R, cy]); // double tap: back to the middle, still under power
+  await until(page, () => window.harbour.helm.angle === 0); assert((await state(page)).input.throttle > 0.95, 'the lever stayed');
+  await tap2([lx, l.y + 26]); await until(page, () => window.harbour.helm.lever === 0);
+  await touch(cdp, 'touchStart', [spot(0)]); await touch(cdp, 'touchMove', [spot(1)]); await touch(cdp, 'touchMove', [spot(2)]); await page.waitForTimeout(120); await touch(cdp, 'touchEnd', []);
+  await until(page, () => window.harbour.helm.angle > 80);
   await touch(cdp, 'touchStart', [[r.x + r.width / 2, r.y + r.height / 2]]); await touch(cdp, 'touchEnd', []);
   await until(page, () => window.harbour.helm.angle === 0);
   await touch(cdp, 'touchStart', [[lx, l.y + l.height - 20]]); await touch(cdp, 'touchEnd', []);

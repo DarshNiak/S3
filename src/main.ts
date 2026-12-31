@@ -32,7 +32,7 @@ function start() {
   hud.onSteerType = t => {
     if (t === controls.steerType) return;
     steerWith(t);
-    hud.onSheetClosed = () => { if (t === 'wheel') hud.say('Tap the bar under the wheel to steer straight again.'); hud.onSheetClosed = () => {}; };
+    hud.onSheetClosed = () => { if (t === 'wheel') hud.say('Double-tap the wheel to steer straight, or the lever to idle.'); hud.onSheetClosed = () => {}; };
     try { localStorage.setItem(`${STORE}.steer`, t); } catch { /* private mode */ }
   };
   controls.helm.onSpoke = () => { sound.tick(); navigator.vibrate?.(5); };

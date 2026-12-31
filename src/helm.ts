@@ -4,6 +4,8 @@ import type { Input } from './sim/boat';
 /** Two full turns from the middle to hard over, each way. */
 export const FULL_LOCK = 720;
 const SPOKE = 45, CENTRE_SNAP = 14, LEVER_SNAP = 0.09, KEY_TURN = 420, KEY_LEVER = 1.1;
+/** Going back to the middle by itself, at a steady speed: degrees and lever travel per second. */
+export const WHEEL_BACK = 720, LEVER_BACK = 1.6;
 const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 
 /** Shortest way round from one direction to another, in degrees (-180…180). */
@@ -14,7 +16,7 @@ export class Helm {
   angle = 0;
   /** -1 full brake / astern … 0 idle … 1 full gas */
   lever = 0;
-  private spin = 0; private held = false; private centring = false; private leverHeld = false;
+  private spin = 0; private held = false; private centring = false; private leverHeld = false; private idling = false;
   onSpoke: () => void = () => {};
 
   grab() { this.held = true; this.centring = false; this.spin = 0; }
@@ -26,14 +28,15 @@ export class Helm {
   /** Let go; `still` = the hand had stopped, so the wheel does not run on. */
   release(still = false) { this.held = false; if (still) this.spin = 0; }
   centre() { this.centring = true; this.spin = 0; }
-  setLever(v: number) { this.leverHeld = true; this.lever = clamp(v, -1, 1); }
+  idle() { this.idling = true; }
+  setLever(v: number) { this.leverHeld = true; this.idling = false; this.lever = clamp(v, -1, 1); }
   releaseLever() { this.leverHeld = false; if (Math.abs(this.lever) < LEVER_SNAP) this.lever = 0; }
-  reset() { this.angle = this.lever = this.spin = 0; this.held = this.centring = this.leverHeld = false; }
+  reset() { this.angle = this.lever = this.spin = 0; this.held = this.centring = this.leverHeld = this.idling = false; }
 
   step(dt: number, keys: Input) {
     if (keys.steer) { this.centring = false; this.spin = 0; this.set(this.angle + keys.steer * KEY_TURN * dt); }
     else if (this.centring) {
-      const move = Math.min(Math.abs(this.angle), Math.max(120, Math.abs(this.angle) * 6) * dt);
+      const move = Math.min(Math.abs(this.angle), WHEEL_BACK * dt);
       this.set(this.angle - Math.sign(this.angle) * move);
       if (!this.angle) this.centring = false;
     } else if (!this.held) {
@@ -41,7 +44,11 @@ export class Helm {
       this.spin *= Math.exp(-dt * 3.2);
       if (Math.abs(this.spin) < 25) { this.spin = 0; if (this.angle && Math.abs(this.angle) < CENTRE_SNAP) this.centring = true; }
     }
-    if (keys.throttle) this.lever = clamp(this.lever + keys.throttle * KEY_LEVER * dt, -1, 1);
+    if (keys.throttle) { this.idling = false; this.lever = clamp(this.lever + keys.throttle * KEY_LEVER * dt, -1, 1); }
+    else if (this.idling) {
+      this.lever -= Math.sign(this.lever) * Math.min(Math.abs(this.lever), LEVER_BACK * dt);
+      if (!this.lever) this.idling = false;
+    }
     else if (!this.leverHeld) this.releaseLever();
   }
 
